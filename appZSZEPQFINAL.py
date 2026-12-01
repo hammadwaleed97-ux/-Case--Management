@@ -5550,43 +5550,15 @@ elif st.session_state.page == "بحث":
                         st.info("لا يوجد سجل جلسات مسجل")
 
                     if case.get('مستندات'):
-    st.markdown("<div style='color:#FFD700; font-size:16px; font-weight:900; margin:15px 0 10px 0'>4- المستندات المرفقة</div>", unsafe_allow_html=True)
-    for i, مستند in enumerate(case['مستندات']):
-        if isinstance(مستند, dict):
-            اسم_مستند = str(مستند.get('نوع') or مستند.get('اسم') or f"مستند_{i+1}").strip()
-            محتوى_b64 = مستند.get('محتوى') or مستند.get('data') or ""
-        else:
-            اسم_مستند = os.path.basename(str(مستند)) or f"مستند_{i+1}"
-            محتوى_b64 = ""
-
-        file_bytes = None
-        if isinstance(محتوى_b64, str) and محتوى_b64.strip():
-            try:
-                raw_b64 = محتوى_b64.split(",")[-1].strip()
-                file_bytes = base64.b64decode(raw_b64)
-            except Exception:
-                file_bytes = None
-        elif isinstance(مستند, str) and os.path.exists(مستند):
-            try:
-                with open(مستند, "rb") as _f:
-                    file_bytes = _f.read()
-            except Exception:
-                file_bytes = None
-
-        if file_bytes:
-            st.download_button(
-                f"📥 تحميل {اسم_مستند}",
-                data=file_bytes,
-                file_name=اسم_مستند,
-                mime="application/octet-stream",
-                key=f"dl_search_{case.get('id', idx)}_{i}",
-                use_container_width=True,
-            )
-        else:
-            st.caption(f"📄 {اسم_مستند} (لا يوجد محتوى رقمي قابل للتحميل)")
-else:
-    st.info("لا يوجد مستندات مرفقة")
-
+                        st.markdown("<div style='color:#FFD700; font-size:16px; font-weight:900; margin:15px 0 10px 0'>4- المستندات المرفقة</div>", unsafe_allow_html=True)
+                        for i, مستند in enumerate(case['مستندات']):
+                            file_data = base64.b64decode(مستند['محتوى'])
+                            st.download_button(f"📥 تحميل {مستند['نوع']}", data=file_data, file_name=مستند['نوع'], key=f"dl_search_{case['id']}_{i}", use_container_width=True)
+                    else:
+                        st.info("لا يوجد مستندات مرفقة")
+                    
+                    st.markdown("</div>", unsafe_allow_html=True)
+                    st.markdown("</div>", unsafe_allow_html=True)
 # ============ مركز التنبيهات ====================
 # ================================================
 elif st.session_state.page == "التنبيهات":
