@@ -4863,6 +4863,7 @@ elif st.session_state.page == "تسجيل":
 # ====== الجزء الثالث: الحصر العام ============
 # ================================================
 # ====== الجزء الثالث: الحصر العام ============
+# ====== الجزء الثالث: الحصر العام ============
 # ================================================
 elif st.session_state.page == "الحصر":
     data = load_data()
@@ -4903,13 +4904,25 @@ elif st.session_state.page == "الحصر":
             status_str = latest_session.get("الحالة", case.get("حالة", "متداولة")) if latest_session else case.get("حالة", "متداولة")
 
             if status_str == "متداولة":
+                # جمع كافة تواريخ جلسات القضية لتحديد أقدم جلسة للترتيب التصاعدي (من الأقدم للأحدث)
+                all_case_dates = []
+                d_main = parse_date_safe(case.get("تاريخ_جلسة", ""))
+                if d_main is not None:
+                    all_case_dates.append(d_main)
+                for ج in ordered_sessions:
+                    d_g = parse_date_safe(ج.get("تاريخ", ""))
+                    if d_g is not None:
+                        all_case_dates.append(d_g)
+
+                oldest_session_date = min(all_case_dates) if all_case_dates else date.max
+
                 view_case = dict(case)
                 view_case["_view_id"] = cid
                 view_case["_ordered_sessions"] = ordered_sessions
                 view_case["_sess_date"] = sess_date_str
                 view_case["_action"] = action_str
                 view_case["_status"] = status_str
-                view_case["_sort_dt"] = date_sort_key(sess_date_str)
+                view_case["_oldest_dt"] = oldest_session_date
                 active_cases.append(view_case)
 
                 d_sess = parse_date_safe(sess_date_str)
@@ -4918,7 +4931,12 @@ elif st.session_state.page == "الحصر":
                 if any(k in str(action_str) for k in ['حكم', 'للحكم', 'الحكم']):
                     reserved += 1
 
-        sorted_cases = sorted(active_cases, key=lambda x: x.get("_sort_dt", "9999-12-31"))
+        # ترتيب القضايا من أقدم جلسة إلى أحدث جلسة
+        sorted_cases = sorted(
+            active_cases,
+            key=lambda x: (x.get("_oldest_dt", date.max), int(x.get("_view_id", 0) or 0)),
+            reverse=False,
+        )
         total = len(sorted_cases)
 
         st.markdown("<div style='background:#1E2A47; padding:20px; border-radius:15px; border:2px solid #D4AF37; text-align:center; margin-bottom:20px'>", unsafe_allow_html=True)
@@ -4990,7 +5008,6 @@ elif st.session_state.page == "الحصر":
             with c2:
                 if st.button("فتح", key=f"open_{case['_view_id']}_{idx}", use_container_width=True):
                     st.session_state.selected_case_id = case['_view_id']; st.session_state.page = "تفاصيل"; st.rerun()
-
 
 # ============ الجزء الرابع: تفاصيل القضية ============
 # ================================================
