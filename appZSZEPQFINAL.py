@@ -4862,9 +4862,11 @@ elif st.session_state.page == "تسجيل":
                 st.success(f"✅ تم الحفظ بنجاح -ونقلت للحصر العام- جاهز لتسجيل قضية جديدة")
 # ====== الجزء الثالث: الحصر العام ============
 # ================================================
+# ====== الجزء الثالث: الحصر العام ============
+# ================================================
 elif st.session_state.page == "الحصر":
     data = load_data()
-    st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
     st.markdown("<h2 style='color:#FFFFFF; text-align:center'>📊 الحصر العام الخارجي</h2>", unsafe_allow_html=True)
     if st.button("⬅️ العودة للرئيسية", use_container_width=True):
         st.session_state.page = "الرئيسية"; st.rerun()
@@ -4873,58 +4875,51 @@ elif st.session_state.page == "الحصر":
         st.session_state.open_from_search = False
         st.info("جاري فتح القضية من البحث...")
 
-    if not data["cases"]:
+    my_cases = get_my_cases(data)
+    if not my_cases:
         st.info("لا توجد قضايا مسجلة")
     else:
-        dirty = False
-        for i, case in enumerate(data["cases"]):
-            if "id" not in case:
-                case["id"] = i + 1
-                dirty = True
-            if "مستندات" not in case:
-                case["مستندات"] = []
-                dirty = True
-
-            for ج in case.get("جلسات") or []:
-                if ج.get("تاريخ"):
-                    fmt_d = fmt_date_ar(ج.get("تاريخ"))
-                    if ج["تاريخ"] != fmt_d:
-                        ج["تاريخ"] = fmt_d
-                        dirty = True
-
-            if "جلسات" in case and case["جلسات"]:
-                جلسات_مرتبة = sorted(case["جلسات"], key=lambda x: date_sort_key(x.get("تاريخ","")), reverse=True)
-                اخر_جلسة = جلسات_مرتبة[0]
-                new_t = fmt_date_ar(اخر_جلسة.get("تاريخ",""))
-                new_a = اخر_جلسة.get("الاجراء","")
-                new_h = اخر_جلسة.get("الحالة", case.get("الحالة","متداولة"))
-                if case.get("تاريخ_جلسة") != new_t or case.get("الاجراء") != new_a or case.get("الحالة") != new_h:
-                    case["تاريخ_جلسة"] = new_t
-                    case["الاجراء"] = new_a
-                    case["الحالة"] = new_h
-                    dirty = True
-            elif case.get("تاريخ_جلسة"):
-                fmt_main = fmt_date_ar(case.get("تاريخ_جلسة"))
-                if case["تاريخ_جلسة"] != fmt_main:
-                    case["تاريخ_جلسة"] = fmt_main
-                    dirty = True
-
-        if dirty:
-            save_data(data)
-
-        active_cases = [c for c in get_my_cases(data) if c.get('حالة') == 'متداولة']
-        sorted_cases = sorted(active_cases, key=lambda x: date_sort_key(x.get("تاريخ_جلسة","")))
-        total = len(active_cases)
+        active_cases = []
         today = datetime.now().date()
         start_week = today - timedelta(days=(today.weekday() + 2) % 7)
         end_week = start_week + timedelta(days=5)
-
         this_week = 0
-        for c in active_cases:
-            d_sess = parse_date_safe(c.get('تاريخ_جلسة'))
-            if d_sess and start_week <= d_sess <= end_week:
-                this_week += 1
-        reserved = len([c for c in active_cases if any(k in str(c.get('الاجراء','')) for k in ['حكم', 'للحكم', 'الحكم'])])
+        reserved = 0
+
+        for i, case in enumerate(my_cases):
+            if not isinstance(case, dict):
+                continue
+            cid = case.get("id", i + 1)
+            raw_sessions = case.get("جلسات") or []
+            ordered_sessions = sorted(
+                [ج for ج in raw_sessions if isinstance(ج, dict)],
+                key=lambda x: date_sort_key(x.get("تاريخ", "")),
+                reverse=False,
+            )
+
+            latest_session = ordered_sessions[-1] if ordered_sessions else None
+            sess_date_str = fmt_date_ar(latest_session.get("تاريخ", "")) if latest_session else fmt_date_ar(case.get("تاريخ_جلسة", ""))
+            action_str = latest_session.get("الاجراء", "") if latest_session else case.get("الاجراء", "")
+            status_str = latest_session.get("الحالة", case.get("حالة", "متداولة")) if latest_session else case.get("حالة", "متداولة")
+
+            if status_str == "متداولة":
+                view_case = dict(case)
+                view_case["_view_id"] = cid
+                view_case["_ordered_sessions"] = ordered_sessions
+                view_case["_sess_date"] = sess_date_str
+                view_case["_action"] = action_str
+                view_case["_status"] = status_str
+                view_case["_sort_dt"] = date_sort_key(sess_date_str)
+                active_cases.append(view_case)
+
+                d_sess = parse_date_safe(sess_date_str)
+                if d_sess and start_week <= d_sess <= end_week:
+                    this_week += 1
+                if any(k in str(action_str) for k in ['حكم', 'للحكم', 'الحكم']):
+                    reserved += 1
+
+        sorted_cases = sorted(active_cases, key=lambda x: x.get("_sort_dt", "9999-12-31"))
+        total = len(sorted_cases)
 
         st.markdown("<div style='background:#1E2A47; padding:20px; border-radius:15px; border:2px solid #D4AF37; text-align:center; margin-bottom:20px'>", unsafe_allow_html=True)
         col1, col2, col3 = st.columns(3)
@@ -4942,6 +4937,11 @@ elif st.session_state.page == "الحصر":
 .status-green {color:#4CAF50; font-weight:900; white-space:nowrap!important;}
         </style>
         """, unsafe_allow_html=True)
+
+        headers_html = "".join(
+            f"<th>{h}</th>"
+            for h in ["م", "الرقم والسنة", "المحكمة والدائرة", "الخصوم", "الموضوع", "اخر جلسة", "الاجراء", "الحالة"]
+        )
 
         for idx, case in enumerate(sorted_cases, 1):
             رقم_كامل = f"{case.get('رقم','')} لسنة {case.get('سنة','')}"
@@ -4962,28 +4962,35 @@ elif st.session_state.page == "الحصر":
             طرف2_html = f"<div class='defendant'><b>{لقب2}</b> {html.escape(str(case.get('مدعي_عليه','')))}</div>"
             خصوم = طرف1_html + "<div style='height:4px'></div>" + طرف2_html
 
-            table_html = "<div class='table-scroll-wrap'><table class='case-table'><tr>"
-            headers = ["م", "الرقم والسنة", "المحكمة والدائرة", "الخصوم", "الموضوع", "اخر جلسة", "الاجراء", "الحالة"]
-            for h in headers: table_html += f"<th>{h}</th>"
-            table_html += "</tr>"
-            table_html += (
+            ordered_sessions = case.get("_ordered_sessions") or []
+            sessions_badge = ""
+            if ordered_sessions:
+                sessions_summary = " ← ".join(
+                    f"{fmt_date_ar(ج.get('تاريخ'))}" for ج in ordered_sessions if ج.get("تاريخ")
+                )
+                if sessions_summary:
+                    sessions_badge = f"<div style='color:#cbd5e1;font-size:10px;margin-top:4px;'>تسلسل الجلسات (الأقدم ← الأحدث): {html.escape(sessions_summary)}</div>"
+
+            table_html = (
+                f"<div class='table-scroll-wrap'><table class='case-table'><tr>{headers_html}</tr>"
                 f"<tr>"
                 f"<td class='nowrap-cell'>{idx}</td>"
                 f"<td class='nowrap-cell'>{html.escape(رقم_كامل)}</td>"
                 f"<td>{محكمة_كاملة}</td>"
                 f"<td style='min-width:170px;'>{خصوم}</td>"
                 f"<td style='min-width:130px;'>{html.escape(str(case.get('موضوع','')))}</td>"
-                f"<td class='date-gold'>{html.escape(fmt_date_ar(case.get('تاريخ_جلسة','')))}</td>"
-                f"<td>{html.escape(str(case.get('الاجراء','')))}</td>"
-                f"<td class='status-green'>{html.escape(str(case.get('حالة','متداولة')))}</td>"
+                f"<td class='date-gold'>{html.escape(case.get('_sess_date',''))}{sessions_badge}</td>"
+                f"<td>{html.escape(str(case.get('_action','')))}</td>"
+                f"<td class='status-green'>{html.escape(str(case.get('_status','متداولة')))}</td>"
                 f"</tr></table></div>"
             )
             st.markdown(table_html, unsafe_allow_html=True)
 
             c1, c2, c3 = st.columns([4,1,4])
             with c2:
-                if st.button("فتح", key=f"open_{case['id']}", use_container_width=True):
-                    st.session_state.selected_case_id = case['id']; st.session_state.page = "تفاصيل"; st.rerun()
+                if st.button("فتح", key=f"open_{case['_view_id']}_{idx}", use_container_width=True):
+                    st.session_state.selected_case_id = case['_view_id']; st.session_state.page = "تفاصيل"; st.rerun()
+
 
 # ============ الجزء الرابع: تفاصيل القضية ============
 # ================================================
