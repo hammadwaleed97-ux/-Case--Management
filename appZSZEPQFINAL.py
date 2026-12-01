@@ -75,6 +75,19 @@ def _case_session_dates(case):
     return dates
 
 
+def _last_session_date_only(case):
+    """يعيد تاريخ آخر جلسة فقط للقضية (من سجل الجلسات الأحدث تاريخًا أو تاريخ_جلسة الرئيسي)."""
+    session_dates = []
+    for g in case.get("جلسات") or []:
+        if isinstance(g, dict):
+            d_g = parse_date_safe(g.get("تاريخ"))
+            if d_g is not None:
+                session_dates.append(d_g)
+    if session_dates:
+        return max(session_dates)
+    return parse_date_safe(case.get("تاريخ_جلسة"))
+
+
 def date_input_dmy(label, value=None, min_value=None, max_value=None, key=None, label_visibility="visible"):
     base_key = key or f"dmy_{re.sub(r'[^A-Za-z0-9_]+', '_', str(label))}"
     today = datetime.now().date()
@@ -4582,53 +4595,46 @@ def send_alert_email(to_email, alerts):
 LIBRARY_SECTIONS = {
     "القوانين": "#FF4500", "القرارات الوزارية": "#FF8C00", "قرارات الهيئة": "#FFD700",
     "المنشورات الوزارية": "#ADFF2F", "منشورات الهيئة": "#32CD32", "الكتب الدورية": "#20B2AA",
-    "تعليمات الهيئة": "#00CED1", "رسائل الهيئة": "#1E90FF", "المرصد الفنى": "#4169E1",
-    "فتاوى لجنة الشئون القانونية بالوزارة": "#8A2BE2", "فتاوى الادارة المركزية للشئون القانونية": "#9400D3",
-    "احكام المحكمة الدستورية العليا": "#DC143C", "احكام محكمة النقض": "#B22222", "احكام المحكمة الإدارية العليا": "#8B0000",
-    "احكام المحاكم الاستئنافية": "#A0522D", "احكام محاكم القضاء الإدارى": "#D2691E", "احكام المحاكم الابتدائية": "#CD853F",
-    "احكام المحكمة الإدارية": "#DEB887", "منشورات القضاء العادى": "#5F9EA0", "منشورات مجلس الدولة": "#4682B4",
-    "فتاوى الجمعية العمومية": "#7B68EE", "صحف طعون": "#6A5ACD", "صحف استئنافات": "#483D8B",
-    "صحف دعاوى": "#E6E6FA", "مذكرات دفاع": "#FFF0F5", "أخرى": "#808080"
+    "تعليمات الهيئة": "#00CED1", "رسائل الهيئة": "#1E90FF", "احكام النقض والادارية العليا": "#4169E1",
+    "الفتاوى": "#8A2BE2", "مذكرات الرد": "#9932CC", "مذكرات الاستئناف": "#DA70D6",
+    "مذكرات الطعن": "#FF1493", "الدراسات": "#FF69B4", "مستندات وملفات اخري": "#D2691E"
 }
 
-ANWA3_MOSTANDAT = ["صحيفة دعوى","صحيفة استئناف","صحيفة طعن","مذكرة دفاع","حافظة مستندات","تقرير خبير","تقرير طب شرعى","تقرير لجنة طبية","صحيفة تجديد من الشطب","صحيفة تعجيل من الوقف","صورة حكم تمهيدى","أخرى"]
+def render_library_item(item, idx, show_delete=False, data=None):
+    st.markdown(f"<div style='background:#1E2A47; padding:15px; border-radius:12px; border:1px solid #C9A961; margin-bottom:10px;'>", unsafe_allow_html=True)
+    c1, c2 = st.columns([3, 1])
+    with c1:
+        st.markdown(f"**📄 {item.get('اسم', 'بدون اسم')}**")
+        st.caption(f"القسم: {item.get('قسم', '')} | 📅 {fmt_date_ar(item.get('تاريخ', ''))}")
+        if item.get('وصف'):
+            st.markdown(f"<div style='color:#E0E0E0; font-size:14px; margin-top:5px;'>{item.get('وصف', '')}</div>", unsafe_allow_html=True)
+    with c2:
+        if item.get('ملف_بيانات'):
+            try:
+                file_bytes = base64.b64decode(item['ملف_بيانات'])
+                file_name = item.get('اسم_الملف', 'ملف')
+                ext = file_name.split('.')[-1].lower() if '.' in file_name else ''
+                if ext == 'pdf':
+                    st.markdown(f'<a href="data:application/pdf;base64,{item["ملف_بيانات"]}" target="_blank" style="display:block; text-align:center; background:#28a745; color:white; padding:8px; border-radius:8px; text-decoration:none; font-weight:bold; margin-bottom:5px;">👁️ فتح</a>', unsafe_allow_html=True)
+                elif ext in ['jpg', 'jpeg', 'png']:
+                    st.markdown(f'<a href="data:image/{ext};base64,{item["ملف_بيانات"]}" target="_blank" style="display:block; text-align:center; background:#28a745; color:white; padding:8px; border-radius:8px; text-decoration:none; font-weight:bold; margin-bottom:5px;">🖼️ فتح</a>', unsafe_allow_html=True)
+                st.download_button("⬇️ تحميل", data=file_bytes, file_name=file_name, use_container_width=True, key=f"dl_{idx}_{item.get('اسم','')[:8]}")
+            except Exception as e:
+                st.error(f"خطأ في الملف: {e}")
+        if show_delete and data is not None:
+            if st.button("🗑️ حذف", key=f"del_lib_{idx}_{item.get('اسم','')[:8]}", use_container_width=True):
+                data["library"].remove(item)
+                save_data(data)
+                st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
-if "page" not in st.session_state:
-    st.session_state.page="الرئيسية"
-if "selected_case_id" not in st.session_state:
-    st.session_state.selected_case_id=None
+# ====== الجزء الثاني: القضايا والتنبيهات ===========
+# ============================================
 
-# ============= التصميم النهائي =============
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
-*{font-family:'Cairo',sans-serif!important;}
-html,body{direction:rtl;color:#FFF!important;}
-.stApp{background:linear-gradient(180deg,#0A1428 0%,#1E2A47 100%);}
-.marquee{background:linear-gradient(90deg,#D4AF37,#FFD700,#D4AF37);color:#0A1428;padding:12px;font-weight:900;font-size:16px;white-space:nowrap;overflow:hidden;border-radius:0 0 15px 15px;}
-.marquee span{display:inline-block;animation:marquee 15s linear infinite;}
-@keyframes marquee{0%{transform:translateX(-100%);}100%{transform:translateX(100%);}}
-.main-title{color:#D4AF37;text-align:center;font-size:36px;font-weight:900;padding:15px 0;}
-h1,h2,h3{color:#D4AF37!important;text-align:center!important;}
-div[data-testid="column"]{display:flex;justify-content:center;}
-[data-testid="stForm"] label,.stMarkdown{color:#FFF!important;font-weight:700;}
-.stButton>button{width:100%!important;max-width:400px!important;min-height:76px!important;border-radius:15px!important;font-size:18px!important;font-weight:900!important;padding:16px!important;color:#fff!important;background:linear-gradient(135deg,#1a2b4b,#263f69)!important;border:1px solid #D4AF37!important;box-shadow:0 8px 18px rgba(0,0,0,.22)!important;}
-.stButton>button:hover{border-color:#FFD700!important;transform:translateY(-1px);}
-
-</style>
-""", unsafe_allow_html=True)
-
-
-# ===== إتاحة إضافة وتعديل رقم الموبايل والصورة الشخصية لأي عضو وعرضهما للجميع =====
-def get_member_phone(u):
-    if not isinstance(u, dict):
-        return ""
-    return str(u.get("phone") or u.get("mobile") or u.get("رقم_الموبايل") or "").strip()
-
-def save_member_phone_and_photo(user_id, phone_val="", photo_file=None):
+def save_member_phone_and_photo(user_id, phone_val, photo_file=None):
     users = load_users()
-    updated_user = None
     clean_phone = str(phone_val or "").strip()
+    updated_user = None
     for u in users:
         if u.get("id") == user_id:
             u["phone"] = clean_phone
@@ -4640,1821 +4646,414 @@ def save_member_phone_and_photo(user_id, phone_val="", photo_file=None):
             break
     if updated_user is not None:
         save_users(users)
-        try:
-            _cached_users_snapshot.clear()
-        except Exception:
-            pass
-        cur = st.session_state.get("user") or {}
-        if cur.get("id") == user_id:
-            st.session_state.user = dict(updated_user)
-    return updated_user
+        cur_u = st.session_state.get("user") or {}
+        if cur_u.get("id") == user_id:
+            st.session_state.user = updated_user
+        return True
+    return False
 
-if not st.session_state.get("user"):
-    st.session_state.page = "login"
-    login_page()
-    st.stop()
+def get_member_cases_summary(user):
+    data = load_data()
+    uid = user.get("id")
+    username = str(user.get("username") or "").strip()
+    display_name = str(user.get("display_name") or "").strip()
+    cases = []
+    for c in data.get("cases", []):
+        if not isinstance(c, dict):
+            continue
+        assigned = str(c.get("assigned_to") or "").strip()
+        owner_id = c.get("owner_user_id")
+        if (
+            (uid is not None and owner_id == uid)
+            or (username and assigned == username)
+            or (display_name and assigned == display_name)
+        ):
+            cases.append(c)
+    active_cases = [c for c in cases if c.get("حالة") == "متداولة"]
+    ended_cases = [c for c in cases if c.get("حالة") == "منتهية"]
+    archived_cases = [c for c in cases if c.get("تم_الحفظ_النهائي")]
+    return {
+        "total": len(cases),
+        "active": len(active_cases),
+        "ended": len(ended_cases),
+        "archived": len(archived_cases),
+        "cases": cases,
+    }
 
-render_top_bar()
-render_site_audio_player()
-st.markdown('<div class="main-title">⚖️ إدارة القضايا ⚖️</div>', unsafe_allow_html=True)
+def render_member_self_dashboard():
+    user = st.session_state.get("user") or {}
+    if not user or user.get("role") == "admin":
+        return
+    st.markdown("<h2 style='text-align:center; color:#FFD700;'>⚙️ لوحة تحكمى</h2>", unsafe_allow_html=True)
+    render_return_home_button("⬅️ العودة للرئيسية", key="member_self_top_home")
+    summary = get_member_cases_summary(user)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("إجمالي قضاياى", summary["total"])
+    c2.metric("القضايا المتداولة", summary["active"])
+    c3.metric("القضايا المنتهية", summary["ended"])
+    c4.metric("المحفوظة نهائيًا", summary["archived"])
 
-st.session_state.setdefault("top_notice_index", 0)
-st.session_state.setdefault("show_incoming_notices_panel", True)
-user_header = st.session_state.get("user") or {}
-header_name = html.escape(str(user_header.get("display_name") or user_header.get("username") or ""))
-st.markdown(f"<div style='text-align:center;color:#fff;font-size:20px;font-weight:900;margin:8px 0 14px;'>أهلاً {header_name}</div>", unsafe_allow_html=True)
-st.markdown("<div style='color:#ff4d4d;font-size:21px;font-weight:900;text-align:center;margin:8px 0;'>🔴 الرسائل الواردة والبيانات</div>", unsafe_allow_html=True)
-_col_toggle_notices, _ = st.columns([1.4, 3.6])
-with _col_toggle_notices:
-    if st.session_state.get("show_incoming_notices_panel", True):
-        if st.button("🙈 إخفاء الرسائل الواردة", key="btn_hide_incoming_notices_all", use_container_width=True):
-            st.session_state["show_incoming_notices_panel"] = False
+    tab_p, tab_m, tab_s, tab_a = st.tabs(["👤 ملفى الشخصي", "✉️ رسائلى", "🔎 البحث في العضويات", "🔐 الأمان والحساب"])
+
+    with tab_p:
+        if user.get("profile_photo"):
+            st.markdown(_photo_html(user.get("profile_photo"), user.get("profile_photo_type") or "image/png", 86), unsafe_allow_html=True)
+        st.markdown(f"**الاسم:** {user.get('display_name') or user.get('username') or ''}")
+        st.markdown(f"**الوظيفة:** {membership_job_title(user) or role_label(user.get('role'))}")
+        st.markdown(f"**المنطقة التأمينية:** {user.get('insurance_area') or 'غير محددة'}")
+        st.markdown(f"**رقم الموبايل:** {get_member_phone(user) or 'غير مسجل'}")
+        st.markdown(f"**البريد الإلكتروني:** {user.get('email') or 'غير مسجل'}")
+        st.markdown("---")
+        with st.form("self_dash_phone_photo_form"):
+            p_phone = st.text_input("تعديل رقم الموبايل", value=get_member_phone(user), placeholder="01xxxxxxxxx")
+            p_photo = st.file_uploader("تحديث الصورة الشخصية", type=["jpg", "jpeg", "png"], key="self_dash_photo_up")
+            if st.form_submit_button("💾 حفظ رقم الموبايل والصورة", type="primary", use_container_width=True):
+                if save_member_phone_and_photo(user.get("id"), p_phone, p_photo):
+                    st.success("تم حفظ رقم الموبايل والصورة بنجاح.")
+                    st.rerun()
+
+    with tab_m:
+        uid = user.get("id")
+        all_msgs = load_messages()
+        users = _cached_users_snapshot()
+        by_id = {u.get("id"): u for u in users}
+        incoming = [m for m in all_msgs if uid in (m.get("recipient_ids") or [])]
+        outgoing = [m for m in all_msgs if m.get("sender_id") == uid]
+        st.markdown(f"**الرسائل الواردة:** {len(incoming)} | **الرسائل الصادرة:** {len(outgoing)}")
+        for m in reversed(incoming[-15:]):
+            s_u = by_id.get(m.get("sender_id"), {})
+            s_name = m.get("sender_name") or s_u.get("display_name") or s_u.get("username") or "مستخدم"
+            st.markdown(
+                f"<div style='background:#142038;border:1px solid #D4AF37;border-radius:12px;padding:10px;margin-bottom:8px;'>"
+                f"<div style='color:#D4AF37;font-weight:900;'>من: {html.escape(str(s_name))} — {html.escape(str(m.get('created_at') or ''))}</div>"
+                f"<div style='color:#fff;margin-top:4px;white-space:pre-wrap;'>{html.escape(str(m.get('text') or ''))}</div>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        if st.button("✉️ الانتقال لصفحة إرسال الرسائل والبيانات", use_container_width=True, key="self_dash_goto_msg"):
+            st.session_state.page = "الرسائل"
             st.rerun()
-    else:
-        if st.button("👁️ إظهار الرسائل الواردة", key="btn_show_incoming_notices_all", use_container_width=True):
-            st.session_state["show_incoming_notices_panel"] = True
-            st.rerun()
-if st.session_state.get("show_incoming_notices_panel", True):
-    show_top_notices()
-show_admin_age_60_alert()
 
-def edit_membership_data_page():
-    if st.button("⬅️ العودة للصفحة الرئيسية", key="back_from_membership_edit", use_container_width=True):
-        st.session_state.page = "الرئيسية"
-        st.rerun()
+    with tab_s:
+        global_people_search()
 
-    if not st.session_state.get("user") or st.session_state.user.get("role") != "admin":
+    with tab_a:
+        recovery_settings_page()
+        st.markdown("---")
+        change_password_page()
+
+    st.markdown("---")
+    render_return_home_button("⬅️ العودة للرئيسية", key="member_self_bottom_home")
+
+def render_membership_editor_page():
+    cur_u = st.session_state.get("user") or {}
+    if cur_u.get("role") != "admin" and not is_assistant_admin(cur_u):
         st.error("هذه الصفحة متاحة للادمن فقط")
         return
-    st.markdown("## تعديل بيانات العضويات")
+    if not is_primary_admin(cur_u):
+        st.info(f"أنت تعمل بصلاحيات الأدمن المساعد ({html.escape(get_assistant_admin_title(cur_u))}). لا يمكن تعديل أو إيقاف أو حذف عضوية الأدمن 1.")
+
+    st.markdown("<h2 style='text-align:center; color:#FFD700;'>✏️ تعديل بيانات العضويات</h2>", unsafe_allow_html=True)
+    render_return_home_button("⬅️ العودة للرئيسية", key="membership_editor_top_home")
+    if st.button("⬅️ العودة لإدارة الأعضاء", key="back_to_manage_users_from_editor", use_container_width=True):
+        st.session_state.page = "لوحة التحكم"
+        st.rerun()
+
     users = load_users()
-    active_users = [u for u in users if u.get("status") != "deleted"]
-    if not active_users:
-        st.info("لا توجد عضويات.")
+    editable_users = [
+        u for u in users
+        if u.get("status") != "deleted" and not (is_primary_admin(u) and not is_primary_admin(cur_u))
+    ]
+    if not editable_users:
+        st.info("لا توجد عضويات متاحة للتعديل.")
         return
 
-    labels = []
-    mapping = {}
-    for u in active_users:
-        label = f"{u.get('display_name') or u.get('username') or ''} — {u.get('job_title') or role_label(u.get('role'))}"
-        labels.append(label)
-        mapping[label] = u
-
-    selected = st.selectbox("اختر العضوية", labels, key="membership_edit_select")
-    target = mapping[selected]
-
-    jobs = get_all_job_titles(include_users=True)
-    current_job = str(target.get("job_title") or "")
-    with st.form("membership_edit_form"):
-        name = st.text_input("الاسم", value=str(target.get("display_name") or ""))
-        birth = st.text_input("تاريخ الميلاد (يوم/شهر/سنة)", value=fmt_date_ar(target.get("birth_date")))
-        area = st.text_input("المنطقة التأمينية", value=str(target.get("insurance_area") or ""))
-        job = st.selectbox("الوظيفة", jobs, index=jobs.index(current_job) if current_job in jobs else 0)
-        email = st.text_input("البريد الإلكتروني", value=str(target.get("email") or ""))
-        recovery = st.text_input("البريد الاحتياطي", value=str(target.get("recovery_email") or ""))
-        username = st.text_input("اسم المستخدم", value=str(target.get("username") or ""))
-        save = st.form_submit_button("💾 حفظ التعديلات")
-
-    if save:
-        role_map = {
-            "عضو قانونى": "member",
-            "مدير إدارة": "manager",
-            "مدير عام": "general_manager",
-            "قيادي مركز رئيسى 1": "leader1",
-            "قيادي مركز رئيسى 2": "leader2",
-            "قيادي مركز رئيسى 3": "leader3",
-        }
-        for u in users:
-            if u.get("id") == target.get("id"):
-                u["display_name"] = name.strip()
-                u["birth_date"] = fmt_date_ar(birth.strip()) if birth.strip() else ""
-                u["insurance_area"] = area.strip()
-                u["job_title"] = job
-                u["role"] = role_map[job]
-                u["email"] = email.strip()
-                u["recovery_email"] = recovery.strip()
-                u["username"] = username.strip()
-                break
-        save_users(users)
-        try:
-            _cached_users_snapshot.clear()
-        except Exception:
-            pass
-        st.success("تم حفظ بيانات العضوية دون حذف القضايا أو المستندات.")
-        st.rerun()
-
-if st.session_state.page == "تعديل_بيانات_العضويات":
-    edit_membership_data_page()
-elif st.session_state.page == "الرسائل":
-    messaging_page()
-elif st.session_state.page == "لوحة التحكم":
-    admin_control_page()
-elif st.session_state.page == "لوحة تحكمى":
-    personal_control_page()
-elif st.session_state.page == "extract_member":
-    extract_member_page()
-
-if st.session_state.page == "الرئيسية":
-    user = st.session_state.get("user") or {}
-    is_admin = (user.get("role") == "admin") or is_assistant_admin(user)
-
-    st.markdown("<h2>الأقسام</h2>", unsafe_allow_html=True)
-    def judicial_card(icon, title, page, key):
-        if st.button(f"{icon}  {title}", use_container_width=True, key=key):
-            st.session_state.page = page
-            st.rerun()
-
-    section_specs = [
-        ("⚖️", "تسجيل القضايا", "تسجيل", "card_add_v2"),
-        ("📊", "الحصر العام", "الحصر", "card_list_v2"),
-        ("🔔", "التنبيهات", "التنبيهات", "card_alerts_v2"),
-        ("📑", "التقارير", "تقارير", "card_reports_v2"),
-        ("🗂️", "الأرشيف", "الأرشيف", "card_archive_v2"),
-        ("📚", "المكتبة القانونية", "مكتبة", "card_library_v2"),
-        ("🔎", "البحث عن دعوى", "بحث", "card_search_v2"),
-        ("📢", "الرسائل والبيانات", "الرسائل", "card_messages_v2"),
+    labels = [
+        f"{u.get('display_name') or u.get('username') or ''} — ({membership_job_title(u) or role_label(u.get('role'))}) — {u.get('insurance_area') or 'غير محددة'}"
+        for u in editable_users
     ]
-    for row_start in range(0, len(section_specs), 3):
-        cols = st.columns(3)
-        for col, spec in zip(cols, section_specs[row_start:row_start+3]):
-            with col:
-                judicial_card(*spec)
+    sel_idx = st.selectbox("اختر العضوية المراد تعديلها", range(len(editable_users)), format_func=lambda i: labels[i], key="edit_membership_sel")
+    target = editable_users[sel_idx]
+    target_id = target.get("id")
 
-    if is_admin:
-        st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-        if st.button("⚙️  لوحة التحكم", use_container_width=True, key="admin_control_main_unique"):
-            st.session_state.page = "لوحة التحكم"
-            st.rerun()
-    else:
-        st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-        if st.button("⚙️  لوحة تحكمى", use_container_width=True, type="primary", key="member_control_main_unique"):
-            st.session_state.page = "لوحة تحكمى"
-            st.rerun()
+    all_jobs = get_all_job_titles(include_users=True)
+    current_job = target.get("job_title") or role_label(target.get("role")) or all_jobs[0]
+    if current_job not in all_jobs:
+        all_jobs = [current_job] + all_jobs
 
-    show_member_directory()
-
-# ====== الجزء الثاني: تسجيل القضية ============
-elif st.session_state.page == "تسجيل":
-    data = load_data()
-    st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
-    st.markdown("<h2 style='color:#D4AF37; text-align:center'> تسجيل القضية</h2>", unsafe_allow_html=True)
-    if st.button("⬅️ العودة للرئيسية", key="back_add", use_container_width=True):
-        st.session_state.page = "الرئيسية"
-        st.rerun()
-
-    st.markdown("<label style='color:#FFF; font-weight:700; text-align:right; width:100%; display:block;'>نوع القضية</label>", unsafe_allow_html=True)
-    نوع = st.selectbox("", ["دعوى", "استئناف", "طعن"], key="case_type_add")
-    
-    with st.form("form_case_add", clear_on_submit=True):
-        st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-        st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; text-align:center; margin-bottom:10px'>1- بيانات المحكمة</div>", unsafe_allow_html=True)
-        محكمة_اسم = st.text_input("اسم المحكمة", key="court_name_add")
-        مأمورية = st.text_input("المأمورية", key="mamoria_add") if نوع == "استئناف" else ""
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-        st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; text-align:center; margin-bottom:10px'>2- بيانات القضية</div>", unsafe_allow_html=True)
-        col1, col2 = st.columns(2)
-        with col1: رقم = st.text_input("رقم القضية / الاستئناف / الطعن", key="case_num_add")
-        with col2: سنة = st.text_input("السنة القضائية", key="case_year_add")
-        دائرة = st.text_input("الدائرة", key="circle_add")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-        st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; text-align:center; margin-bottom:10px'>3- بيانات الخصوم</div>", unsafe_allow_html=True)
-        col1, col2 = st.columns(2)
-        with col1: مدعي = st.text_input("اسم المدعى / المستأنف / الطاعن", key="plaintiff_add")
-        with col2: مدعي_عليه = st.text_input("اسم المدعى عليه / المستأنف ضده / المطعون ضده", key="defendant_add")
-        موضوع = st.text_area("موضوع القضية", height=100, key="subject_add")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-        st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; text-align:center; margin-bottom:10px'>4- بيانات الجلسة</div>", unsafe_allow_html=True)
-        تاريخ_جلسة = date_input_dmy("تاريخ أول جلسة (يوم/شهر/سنة)", value=datetime.now().date(), max_value=date(2100, 12, 31), key="session_date_add")
-        col1, col2 = st.columns(2)
-        with col1: الرول = st.text_input("الرول", key="roll_add")
-        with col2: الاجراء = st.text_input("الاجراء", key="reason_add")
-        ملاحظات = st.text_area("ملاحظات", height=100, key="notes_add")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        if st.form_submit_button("💾 حفظ القضية", use_container_width=True, type="primary"):
-            if not رقم or not سنة: 
-                st.error("❌ من فضلك ادخل رقم القضية والسنة")
-            else:
-                تاريخ_جلسة_نص = fmt_date_ar(تاريخ_جلسة)
-                case_for_pdf = {"نوع":نوع,"رقم":رقم,"سنة":سنة,"دائرة":دائرة,"محكمة_اسم":محكمة_اسم,"مدعي":مدعي,"مدعي_عليه":مدعي_عليه,"موضوع":موضوع,"تاريخ_جلسة":تاريخ_جلسة_نص}
-                paper_path = create_paper_pdf(case_for_pdf)
-
-                new_case = {
-                    "id": len(data["cases"])+1, "نوع": نوع, "محكمة_اسم": محكمة_اسم, "مأمورية": مأمورية, 
-                    "رقم": رقم, "سنة": سنة, "دائرة": دائرة, "مدعي": مدعي, "مدعي_عليه": مدعي_عليه, 
-                    "موضوع": موضوع, "تاريخ_جلسة": تاريخ_جلسة_نص, "الرول": الرول, "الاجراء": الاجراء,
-                    "ملاحظات": ملاحظات, "جلسات": [], "مستندات": [paper_path], "حالة": "متداولة",
-                    "owner_user_id": st.session_state.user.get("id"),
-                    "assigned_to": st.session_state.user.get("username", "")
-                }
-                if الرول or الاجراء:
-                    new_case["جلسات"].append({"تاريخ":تاريخ_جلسة_نص,"الرول":الرول,"الاجراء":الاجراء,"ملاحظات":ملاحظات})
-                
-                data["cases"].append(new_case)
-                save_data(data)
-                
-                st.success(f"✅ تم الحفظ بنجاح -ونقلت للحصر العام- جاهز لتسجيل قضية جديدة")
-# ====== الجزء الثالث: الحصر العام ============
-# ================================================
-# ====== الجزء الثالث: الحصر العام ============
-# ====== الجزء الثالث: الحصر العام ============
-# ================================================
-elif st.session_state.page == "الحصر":
-    data = load_data()
-    st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
-    st.markdown("<h2 style='color:#FFFFFF; text-align:center'>📊 الحصر العام الخارجي</h2>", unsafe_allow_html=True)
-    if st.button("⬅️ العودة للرئيسية", use_container_width=True):
-        st.session_state.page = "الرئيسية"; st.rerun()
-
-    if st.session_state.get('open_from_search', False):
-        st.session_state.open_from_search = False
-        st.info("جاري فتح القضية من البحث...")
-
-    my_cases = get_my_cases(data)
-    if not my_cases:
-        st.info("لا توجد قضايا مسجلة")
-    else:
-        active_cases = []
-        today = datetime.now().date()
-        start_week = today - timedelta(days=(today.weekday() + 2) % 7)
-        end_week = start_week + timedelta(days=5)
-        this_week = 0
-        reserved = 0
-
-        for i, case in enumerate(my_cases):
-            if not isinstance(case, dict):
-                continue
-            cid = case.get("id", i + 1)
-            raw_sessions = case.get("جلسات") or []
-            ordered_sessions = sorted(
-                [ج for ج in raw_sessions if isinstance(ج, dict)],
-                key=lambda x: date_sort_key(x.get("تاريخ", "")),
-                reverse=False,
-            )
-
-            latest_session = ordered_sessions[-1] if ordered_sessions else None
-            sess_date_str = fmt_date_ar(latest_session.get("تاريخ", "")) if latest_session else fmt_date_ar(case.get("تاريخ_جلسة", ""))
-            action_str = latest_session.get("الاجراء", "") if latest_session else case.get("الاجراء", "")
-            status_str = latest_session.get("الحالة", case.get("حالة", "متداولة")) if latest_session else case.get("حالة", "متداولة")
-
-            if status_str == "متداولة":
-                # جمع كافة تواريخ جلسات القضية لتحديد أقدم جلسة للترتيب التصاعدي (من الأقدم للأحدث)
-                all_case_dates = []
-                d_main = parse_date_safe(case.get("تاريخ_جلسة", ""))
-                if d_main is not None:
-                    all_case_dates.append(d_main)
-                for ج in ordered_sessions:
-                    d_g = parse_date_safe(ج.get("تاريخ", ""))
-                    if d_g is not None:
-                        all_case_dates.append(d_g)
-
-                oldest_session_date = min(all_case_dates) if all_case_dates else date.max
-
-                view_case = dict(case)
-                view_case["_view_id"] = cid
-                view_case["_ordered_sessions"] = ordered_sessions
-                view_case["_sess_date"] = sess_date_str
-                view_case["_action"] = action_str
-                view_case["_status"] = status_str
-                view_case["_oldest_dt"] = oldest_session_date
-                active_cases.append(view_case)
-
-                d_sess = parse_date_safe(sess_date_str)
-                if d_sess and start_week <= d_sess <= end_week:
-                    this_week += 1
-                if any(k in str(action_str) for k in ['حكم', 'للحكم', 'الحكم']):
-                    reserved += 1
-
-        # ترتيب القضايا من أقدم جلسة إلى أحدث جلسة
-        sorted_cases = sorted(
-            active_cases,
-            key=lambda x: (x.get("_oldest_dt", date.max), int(x.get("_view_id", 0) or 0)),
-            reverse=False,
+    with st.form(f"edit_membership_form_{target_id}"):
+        new_name = st.text_input("الاسم", value=target.get("display_name") or target.get("username") or "", key=f"em_name_{target_id}")
+        new_birth = date_input_dmy(
+            "تاريخ الميلاد",
+            value=target.get("birth_date") or date(1990, 1, 1),
+            min_value=date(1900, 1, 1),
+            max_value=date(2100, 12, 31),
+            key=f"em_birth_{target_id}",
         )
-        total = len(sorted_cases)
+        new_area = st.text_input("المنطقة التأمينية", value=target.get("insurance_area") or "", key=f"em_area_{target_id}")
+        new_job = st.selectbox("الوظيفة", all_jobs, index=all_jobs.index(current_job), key=f"em_job_{target_id}")
+        new_phone = st.text_input("رقم الموبايل", value=get_member_phone(target), placeholder="01xxxxxxxxx", key=f"em_phone_{target_id}")
+        new_email = st.text_input("البريد الإلكتروني", value=target.get("email") or "", key=f"em_email_{target_id}")
+        new_photo = st.file_uploader("تحديث الصورة الشخصية", type=["jpg", "jpeg", "png"], key=f"em_photo_{target_id}")
 
-        st.markdown("<div style='background:#1E2A47; padding:20px; border-radius:15px; border:2px solid #D4AF37; text-align:center; margin-bottom:20px'>", unsafe_allow_html=True)
-        col1, col2, col3 = st.columns(3)
-        with col1: st.markdown(f"<div style='font-size:28px; font-weight:900; color:#D4AF37'>📊 {total}</div><div style='font-size:18px; color:#FFF; font-weight:700'>اجمالي القضايا</div>", unsafe_allow_html=True)
-        with col2: st.markdown(f"<div style='font-size:28px; font-weight:900; color:#4DA8DA'>📅 {this_week}</div><div style='font-size:18px; color:#FFF; font-weight:700'>جلسات هذا الاسبوع</div>", unsafe_allow_html=True)
-        with col3: st.markdown(f"<div style='font-size:28px; font-weight:900; color:#FF5252'>⚖️ {reserved}</div><div style='font-size:18px; color:#FFF; font-weight:700'>المحجوز للحكم</div>", unsafe_allow_html=True)
-        st.markdown("</div>", unsafe_allow_html=True)
+        if st.form_submit_button("💾 حفظ التعديلات على العضوية", type="primary", use_container_width=True):
+            if not new_name.strip():
+                st.error("يرجى إدخال اسم العضو")
+            else:
+                role_val = {
+                    "عضو قانونى": "member",
+                    "مدير إدارة": "manager",
+                    "مدير عام": "general_manager",
+                    "قيادي مركز رئيسى 1": "leader1",
+                    "قيادي مركز رئيسى 2": "leader2",
+                    "قيادي مركز رئيسى 3": "leader3",
+                }.get(new_job, target.get("role") or "member")
+                register_job_title(new_job)
+                clean_ph = new_phone.strip()
+                for u in users:
+                    if u.get("id") == target_id:
+                        u["display_name"] = new_name.strip()
+                        if u.get("role") != "admin":
+                            u["username"] = new_name.strip()
+                        u["birth_date"] = fmt_date_ar(new_birth)
+                        u["insurance_area"] = new_area.strip()
+                        u["job_title"] = new_job
+                        if u.get("role") != "admin":
+                            u["role"] = role_val
+                        u["phone"] = clean_ph
+                        u["mobile"] = clean_ph
+                        u["email"] = new_email.strip()
+                        if new_email.strip():
+                            u["recovery_email"] = new_email.strip()
+                        if new_photo is not None:
+                            u["profile_photo"] = base64.b64encode(new_photo.getvalue()).decode("utf-8")
+                            u["profile_photo_type"] = new_photo.type or "image/png"
+                        if st.session_state.get("user", {}).get("id") == target_id:
+                            st.session_state.user = dict(u)
+                        break
+                save_users(users)
+                st.success("تم حفظ التعديلات على بيانات العضوية بنجاح.")
+                st.rerun()
 
-        st.markdown("""
-        <style>
-.plaintiff {background:#FFF3CD; color:#000; font-weight:700; border-radius:6px; padding:6px 8px; font-size:11px; text-align:right; overflow-wrap:break-word; word-break:normal;}
-.plaintiff-hey2a {background:#DC3545!important; color:#FFF!important; font-weight:900; border-radius:6px; padding:6px 8px; font-size:11px; text-align:right; overflow-wrap:break-word; word-break:normal;}
-.defendant {background:#CFF4FC; color:#000; font-weight:700; border-radius:6px; padding:6px 8px; font-size:11px; text-align:right; overflow-wrap:break-word; word-break:normal;}
-.date-gold {color:#FFD700; font-weight:900; white-space:nowrap!important;}
-.status-green {color:#4CAF50; font-weight:900; white-space:nowrap!important;}
-        </style>
-        """, unsafe_allow_html=True)
+    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+    render_return_home_button("⬅️ العودة للرئيسية", key="membership_editor_bottom_home")
 
-        headers_html = "".join(
-            f"<th>{h}</th>"
-            for h in ["م", "الرقم والسنة", "المحكمة والدائرة", "الخصوم", "الموضوع", "اخر جلسة", "الاجراء", "الحالة"]
+# ====== الجزء الثالث: الحصر العام ============
+# ============================================
+def _hasr_case_last_session_date(case):
+    """يعيد تاريخ آخر جلسة فقط للقضية بأمان (دون الاعتماد على أي معايير أخرى)."""
+    return _last_session_date_only(case)
+
+
+def _hasr_case_last_session_sort_key(case):
+    """مفتاح ترتيب الحصر العام: وفقًا لآخر جلسة فقط من الأقدم للأحدث (والقضايا بلا تاريخ جلسة في النهاية)."""
+    d = _hasr_case_last_session_date(case)
+    if d is None:
+        return (1, date.max)
+    return (0, d)
+
+
+def _build_hasr_row_dict(c, idx, show_member_col=False, users_by_id=None):
+    """بناء صف موحد للحصر العام يعرض تاريخ آخر جلسة بوضوح وفقًا لآخر جلسة."""
+    users_by_id = users_by_id or {}
+    محكمة = f"{c.get('محكمة_اسم', '')} {f'- مأمورية {c.get("مأمورية")}' if c.get('مأمورية') else ''}".strip()
+    if c.get('دائرة'):
+        محكمة += f" ({c.get('دائرة')})"
+    نوع = c.get('نوع', '')
+    if 'استئناف' in نوع:
+        طرف1 = f"المستأنف: {c.get('مدعي', '')}"
+        طرف2 = f"المستأنف ضده: {c.get('مدعي_عليه', '')}"
+    elif 'طعن' in نوع:
+        طرف1 = f"الطاعن: {c.get('مدعي', '')}"
+        طرف2 = f"المطعون ضده: {c.get('مدعي_عليه', '')}"
+    else:
+        طرف1 = f"المدعي: {c.get('مدعي', '')}"
+        طرف2 = f"المدعى عليه: {c.get('مدعي_عليه', '')}"
+    خصوم = f"{طرف1} | {طرف2}"
+    last_sess_d = _hasr_case_last_session_date(c)
+    last_sess_str = fmt_date_ar(last_sess_d, "غير محدد")
+    if c.get('حالة') == 'متداولة':
+        حالة_عرض = f"متداولة - آخر جلسة: {last_sess_str}"
+    else:
+        حالة_عرض = f"منتهية - حكم: {fmt_date_ar(c.get('تاريخ_الحكم'))} ({c.get('مسندة_ل_الحكم', '')}) - آخر جلسة: {last_sess_str}"
+
+    row = {
+        "م": idx,
+        "رقم القضية": c.get('رقم', ''),
+        "السنة": c.get('سنة', ''),
+        "النوع": نوع,
+        "المحكمة": محكمة,
+        "الخصوم": خصوم,
+        "الموضوع": c.get('موضوع', ''),
+        "آخر جلسة": last_sess_str,
+        "الحالة": حالة_عرض,
+    }
+    if show_member_col:
+        owner_u = users_by_id.get(c.get("owner_user_id"), {})
+        member_disp = (
+            owner_u.get("display_name")
+            or owner_u.get("username")
+            or c.get("assigned_to")
+            or "غير محدد"
         )
+        row["العضو"] = member_disp
+    return row
 
-        for idx, case in enumerate(sorted_cases, 1):
-            رقم_كامل = f"{case.get('رقم','')} لسنة {case.get('سنة','')}"
-            محكمة_كاملة = f"{case.get('نوع','')} {case.get('محكمة_اسم','')}"
-            if case.get('مأمورية',''): محكمة_كاملة += f"<br>مأمورية {case.get('مأمورية','')}"
-            دائرة_كاملة = f"{case.get('دائرة', '' )}" if case.get('دائرة', '' ) else ""
-            if دائرة_كاملة: محكمة_كاملة += f"<br>دائرة {دائرة_كاملة}"
 
-            نوع = case.get('نوع','')
-            if نوع == "استئناف": لقب1, لقب2 = "المستأنف:", "المستأنف ضده:"
-            elif نوع == "طعن": لقب1, لقب2 = "الطاعن:", "المطعون ضده:"
-            else: لقب1, لقب2 = "المدعى:", "المدعى عليه:"
+def _render_fast_hasr_table(rows_list):
+    """عرض سريع ومباشر لجدول الحصر العام المرتب من الأقدم للأحدث حسب آخر جلسة."""
+    if not rows_list:
+        return
+    html_parts = [
+        "<div class='table-scroll-wrap'><table class='case-table'><thead><tr>"
+    ]
+    cols = list(rows_list[0].keys())
+    for col in cols:
+        html_parts.append(f"<th>{html.escape(str(col))}</th>")
+    html_parts.append("</tr></thead><tbody>")
+    for r in rows_list:
+        html_parts.append("<tr>")
+        for col in cols:
+            val = str(r.get(col, "") or "")
+            cls_attr = " class='nowrap-cell'" if col in ("م", "رقم القضية", "السنة", "آخر جلسة") else ""
+            html_parts.append(f"<td{cls_attr}>{html.escape(val)}</td>")
+        html_parts.append("</tr>")
+    html_parts.append("</tbody></table></div>")
+    st.markdown("".join(html_parts), unsafe_allow_html=True)
 
-            if "الهيئة" in str(case.get('مدعي','')):
-                طرف1_html = f"<div class='plaintiff-hey2a'><b>{لقب1}</b> {html.escape(str(case.get('مدعي','')))}</div>"
-            else:
-                طرف1_html = f"<div class='plaintiff'><b>{لقب1}</b> {html.escape(str(case.get('مدعي','')))}</div>"
-            طرف2_html = f"<div class='defendant'><b>{لقب2}</b> {html.escape(str(case.get('مدعي_عليه','')))}</div>"
-            خصوم = طرف1_html + "<div style='height:4px'></div>" + طرف2_html
 
-            ordered_sessions = case.get("_ordered_sessions") or []
-            sessions_badge = ""
-            if ordered_sessions:
-                sessions_summary = " ← ".join(
-                    f"{fmt_date_ar(ج.get('تاريخ'))}" for ج in ordered_sessions if ج.get("تاريخ")
-                )
-                if sessions_summary:
-                    sessions_badge = f"<div style='color:#cbd5e1;font-size:10px;margin-top:4px;'>تسلسل الجلسات (الأقدم ← الأحدث): {html.escape(sessions_summary)}</div>"
+def hasr_page():
+    user = st.session_state.get("user") or {}
+    is_admin_user = user.get("role") == "admin" or is_assistant_admin(user)
+    st.markdown("<h2 style='text-align:center; color:#FFD700;'>📊 الحصر العام للقضايا</h2>", unsafe_allow_html=True)
+    render_return_home_button("⬅️ العودة للرئيسية", key="hasr_top_home")
 
-            table_html = (
-                f"<div class='table-scroll-wrap'><table class='case-table'><tr>{headers_html}</tr>"
-                f"<tr>"
-                f"<td class='nowrap-cell'>{idx}</td>"
-                f"<td class='nowrap-cell'>{html.escape(رقم_كامل)}</td>"
-                f"<td>{محكمة_كاملة}</td>"
-                f"<td style='min-width:170px;'>{خصوم}</td>"
-                f"<td style='min-width:130px;'>{html.escape(str(case.get('موضوع','')))}</td>"
-                f"<td class='date-gold'>{html.escape(case.get('_sess_date',''))}{sessions_badge}</td>"
-                f"<td>{html.escape(str(case.get('_action','')))}</td>"
-                f"<td class='status-green'>{html.escape(str(case.get('_status','متداولة')))}</td>"
-                f"</tr></table></div>"
-            )
-            st.markdown(table_html, unsafe_allow_html=True)
-
-            c1, c2, c3 = st.columns([4,1,4])
-            with c2:
-                if st.button("فتح", key=f"open_{case['_view_id']}_{idx}", use_container_width=True):
-                    st.session_state.selected_case_id = case['_view_id']; st.session_state.page = "تفاصيل"; st.rerun()
-
-# ============ الجزء الرابع: تفاصيل القضية ============
-# ================================================
-elif st.session_state.page == "تفاصيل":
     data = load_data()
-    case = next((c for c in get_my_cases(data) if c["id"] == st.session_state.selected_case_id), None)
-    if not case:
-        st.error("القضية غير موجودة"); st.session_state.page = "الحصر"; st.rerun()
-    if 'جلسات' not in case:
-        case['جلسات'] = []
-    if 'مستندات' not in case:
-        case['مستندات'] = []
+    all_cases = data.get("cases", [])
 
-    st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
-    st.markdown(f"<h2 style='color:#D4AF37; text-align:center'>📄 تفاصيل القضية رقم {case.get('رقم')} لسنة {case.get('سنة')}</h2>", unsafe_allow_html=True)
+    if is_admin_user:
+        users = _cached_users_snapshot()
+        users_by_id = {u.get("id"): u for u in users if isinstance(u, dict)}
+        all_non_admin_users = [u for u in users if u.get("role") != "admin" and u.get("status") != "deleted"]
 
-    render_return_home_button("⬅️ العودة للرئيسية", key="details_back_home")
-    if st.button("⬅️ العودة للحصر", use_container_width=True):
-        st.session_state.page = "الحصر"; st.rerun()
+        def _u_label(u):
+            nm = u.get("display_name") or u.get("username") or ""
+            jt = membership_job_title(u) or role_label(u.get("role"))
+            ar = u.get("insurance_area") or "غير محددة"
+            return f"{nm} — {jt} ({ar})"
 
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; text-align:center; margin-bottom:15px'>1- بيانات القضية</div>", unsafe_allow_html=True)
-    col1, col2, col3 = st.columns(3)
-    with col1: st.markdown(f"<div style='background:#142038; padding:12px; border-radius:12px; border:1px solid #D4AF37; margin-bottom:10px; text-align:center'><div style='color:#D4AF37; font-weight:900; font-size:14px'>رقم القضية</div><div style='color:#FFF; font-weight:900; font-size:22px'>{case.get('رقم')}</div></div>", unsafe_allow_html=True)
-    with col2: st.markdown(f"<div style='background:#142038; padding:12px; border-radius:12px; border:1px solid #D4AF37; margin-bottom:10px; text-align:center'><div style='color:#D4AF37; font-weight:900; font-size:14px'>السنة</div><div style='color:#FFF; font-weight:900; font-size:22px'>{case.get('سنة')}</div></div>", unsafe_allow_html=True)
-    with col3: دائرة_نص = f"{case.get('دائرة')}" if case.get('دائرة') else ""; st.markdown(f"<div style='background:#142038; padding:12px; border-radius:12px; border:1px solid #D4AF37; margin-bottom:10px; text-align:center'><div style='color:#D4AF37; font-weight:900; font-size:14px'>الدائرة</div><div style='color:#FFF; font-weight:900; font-size:18px'>{دائرة_نص}</div></div>", unsafe_allow_html=True)
-    col1, col2, col3 = st.columns(3)
-    with col1: st.markdown(f"<div style='background:#142038; padding:12px; border-radius:12px; border:1px solid #D4AF37; margin-bottom:10px; text-align:center'><div style='color:#D4AF37; font-weight:900; font-size:14px'>النوع</div><div style='color:#FFF; font-weight:900; font-size:18px'>{case.get('نوع')}</div></div>", unsafe_allow_html=True)
-    with col2: محكمة_كاملة = f"{case.get('محكمة_اسم')}";
-    if case.get('مأمورية'): محكمة_كاملة += f" - مأمورية {case.get('مأمورية')}"; st.markdown(f"<div style='background:#142038; padding:12px; border-radius:12px; border:1px solid #D4AF37; margin-bottom:10px; text-align:center'><div style='color:#D4AF37; font-weight:900; font-size:14px'>المحكمة</div><div style='color:#FFF; font-weight:700; font-size:14px'>{محكمة_كاملة}</div></div>", unsafe_allow_html=True)
-    with col3: st.markdown(f"<div style='background:#142038; padding:12px; border-radius:12px; border:1px solid #D4AF37; margin-bottom:10px; text-align:center'><div style='color:#D4AF37; font-weight:900; font-size:14px'>الحالة</div><div style='color:#4CAF50; font-weight:900; font-size:18px'>{case.get('حالة')}</div></div>", unsafe_allow_html=True)
-    st.markdown(f"<div style='background:#142038; padding:12px; border-radius:12px; border:1px solid #D4AF37; text-align:center'><div style='color:#D4AF37; font-weight:900; font-size:14px'>الموضوع</div><div style='color:#FFF; font-weight:700; font-size:16px'>{case.get('موضوع')}</div></div>", unsafe_allow_html=True)
-    st.markdown("<style>div[data-testid='stExpander'] summary p{color:#D4AF37!important; font-weight:900!important;}</style>", unsafe_allow_html=True)
-    with st.expander("✏️ تعديل بيانات القضية"):
-        with st.form("edit_case_form"):
-            col1, col2, col3 = st.columns(3)
-            with col1: رقم_جديد = st.text_input("رقم القضية", value=case.get('رقم','')); سنة_جديد = st.text_input("السنة", value=case.get('سنة','')); نوع_جديد = st.text_input("النوع", value=case.get('نوع',''))
-            with col2: محكمة_جديد = st.text_input("اسم المحكمة", value=case.get('محكمة_اسم','')); مأمورية_جديد = st.text_input("المأمورية", value=case.get('مأمورية','')); دائرة_جديد = st.text_input("الدائرة", value=case.get('دائرة',''))
-            with col3: مدعي_جديد = st.text_input("المدعي", value=case.get('مدعي','')); مدعي_عليه_جديد = st.text_input("المدعي عليه", value=case.get('مدعي_عليه','')); حالة_جديد = st.selectbox("الحالة", ["متداولة", "مؤجلة", "منتهية", "شطب"], index=["متداولة", "مؤجلة", "منتهية", "شطب"].index(case.get('حالة','متداولة')) if case.get('حالة') in ["متداولة", "مؤجلة", "منتهية", "شطب"] else 0)
-            موضوع_جديد = st.text_area("الموضوع", value=case.get('موضوع',''), height=100)
-            if st.form_submit_button("💾 حفظ التعديلات", use_container_width=True, type="primary"):
-                case['رقم']=رقم_جديد; case['سنة']=سنة_جديد; case['نوع']=نوع_جديد; case['محكمة_اسم']=محكمة_جديد; case['مأمورية']=مأمورية_جديد; case['دائرة']=دائرة_جديد; case['مدعي']=مدعي_جديد; case['مدعي_عليه']=مدعي_عليه_جديد; case['حالة']=حالة_جديد; case['موضوع']=موضوع_جديد
-                save_data(data); st.success("✅ تم حفظ التعديلات"); st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+        user_options = ["جميع الأعضاء"] + [_u_label(u) for u in all_non_admin_users]
+        label_to_user = {_u_label(u): u for u in all_non_admin_users}
 
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; text-align:center; margin-bottom:10px'>2- بيانات الخصوم</div>", unsafe_allow_html=True)
-    col1, col2 = st.columns(2)
-    with col1: st.markdown(f"<div style='background:#FFF3CD; padding:10px; border-radius:10px; color:#000; text-align:center'><b>المدعى:</b><br>{case.get('مدعي')}</div>", unsafe_allow_html=True)
-    with col2: st.markdown(f"<div style='background:#CFF4FC; padding:10px; border-radius:10px; color:#000; text-align:center'><b>المدعى عليه:</b><br>{case.get('مدعي_عليه')}</div>", unsafe_allow_html=True)
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; text-align:center; margin-bottom:10px'>3- الجلسات والإجراءات</div>", unsafe_allow_html=True)
-    if case.get("جلسات"):
-        for i, ج in enumerate(case["جلسات"]):
-            تاريخ_جلسة_عرض = fmt_date_ar(ج.get('تاريخ'))
-            st.markdown(f"<div style='background:#142038; padding:15px; border-radius:12px; border:2px solid #D4AF37; margin-bottom:10px; text-align:right; direction:rtl'><div style='display:flex; justify-content:flex-end; margin-bottom:10px'><div style='background:#D4AF37; color:#000; padding:5px 15px; border-radius:8px; font-weight:900; font-size:16px'>جلسة {i+1}</div></div><div style='margin-bottom:8px'><span style='color:#D4AF37; font-weight:900'>التاريخ:</span> <span style='color:#FFF'>{تاريخ_جلسة_عرض}</span></div><div style='margin-bottom:8px'><span style='color:#D4AF37; font-weight:900'>الاجراء:</span> <span style='color:#FFF'>{ج.get('الاجراء')}</span></div><div><span style='color:#D4AF37; font-weight:900'>ملاحظات:</span> <span style='color:#FFF'>{ج.get('ملاحظات')}</span></div></div>", unsafe_allow_html=True)
-            if st.button("✏️ تعديل الجلسة", key=f"edit_session_{i}", use_container_width=True):
-                st.session_state.edit_session_index = i; st.rerun()
-        if 'edit_session_index' in st.session_state and st.session_state.edit_session_index is not None:
-            idx = st.session_state.edit_session_index; جلسة = case["جلسات"][idx]
-            with st.form("edit_session_form"):
-                st.warning(f"تعديل الجلسة رقم {idx+1}")
-                تاريخ_تعديل = date_input_dmy("التاريخ (يوم/شهر/سنة)", value=parse_date_safe(جلسة.get('تاريخ')) or datetime.now().date(), max_value=date(2100, 12, 31), key="edit_sess_date")
-                اجراء_تعديل = st.text_input("الاجراء", value=جلسة.get('الاجراء','')); ملاحظات_تعديل = st.text_area("الملاحظات", value=جلسة.get('ملاحظات',''))
-                c1,c2 = st.columns(2)
-                with c1:
-                    if st.form_submit_button("💾 حفظ تعديل الجلسة", use_container_width=True):
-                        تاريخ_تعديل_نص = fmt_date_ar(تاريخ_تعديل)
-                        case["جلسات"][idx] = {"تاريخ":تاريخ_تعديل_نص,"الرول":جلسة.get('الرول',''),"الاجراء":اجراء_تعديل,"ملاحظات":ملاحظات_تعديل}
-                        for ج_item in case["جلسات"]:
-                            if ج_item.get("تاريخ"):
-                                ج_item["تاريخ"] = fmt_date_ar(ج_item["تاريخ"])
-                        جلسات_مرتبة = sorted(case["جلسات"], key=lambda x: date_sort_key(x.get("تاريخ","")), reverse=True)
-                        case["تاريخ_جلسة"] = fmt_date_ar(جلسات_مرتبة[0].get("تاريخ","")); case["الاجراء"] = جلسات_مرتبة[0].get("الاجراء","")
-                        save_data(data); st.session_state.edit_session_index = None; st.success("تم التعديل"); st.rerun()
-                with c2:
-                    if st.form_submit_button("❌ الغاء", use_container_width=True):
-                        st.session_state.edit_session_index = None; st.rerun()
-    else:
-        st.info("لا توجد جلسات مسجلة")
-    st.markdown("<style>div[data-testid='stExpander'] summary p{color:white!important; font-weight:900!important;}</style>", unsafe_allow_html=True)
-    with st.expander("اضافة جلسة جديدة"):
-        with st.form("add_session"):
-            تاريخ_جديد = date_input_dmy("تاريخ الجلسة (يوم/شهر/سنة)", value=datetime.now().date(), max_value=date(2100, 12, 31), key="add_sess_date"); الاجراء_جديد = st.text_input("الاجراء"); ملاحظات_جديدة = st.text_area("ملاحظات")
-            if st.form_submit_button("حفظ الجلسة"):
-                تاريخ_جديد_نص = fmt_date_ar(تاريخ_جديد)
-                case["جلسات"].append({"تاريخ":تاريخ_جديد_نص,"الرول":"","الاجراء":الاجراء_جديد,"ملاحظات":ملاحظات_جديدة})
-                case["تاريخ_جلسة"] = تاريخ_جديد_نص; case["الاجراء"] = الاجراء_جديد; save_data(data); st.success("تم اضافة الجلسة"); st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; text-align:center; margin-bottom:10px'>4- المستندات</div>", unsafe_allow_html=True)
-
-    نوع_المستند = st.selectbox("نوع المستند", ANWA3_MOSTANDAT, key="select_doc_type")
-
-    اسم_نهائي = نوع_المستند
-    if نوع_المستند == "أخرى":
-        اسم_نهائي = st.text_input("✍️ اكتب اسم المستند", placeholder="مثال: طلب / انذار / الخ")
-
-    with st.form("upload_form"):
-        uploaded_file = st.file_uploader("اختر الملف", type=['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx'])
-        if st.form_submit_button("رفع المستند"):
-            if uploaded_file and اسم_نهائي and اسم_نهائي.strip()!= "":
-                file_name = f"{اسم_نهائي}_{uploaded_file.name}"
-                file_base64 = base64.b64encode(uploaded_file.getvalue()).decode('utf-8')
-                case['مستندات'].append({"نوع": file_name, "محتوى": file_base64})
-                save_data(data); st.success("✅ تم رفع المستند"); st.rerun()
-            else:
-                st.error("❌ لازم تختار ملف وتكتب اسم المستند")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    if case.get('مستندات'):
-        st.markdown("<div style='background:#142038; padding:15px; border-radius:12px; margin-top:10px'>", unsafe_allow_html=True)
-        st.markdown("<div style='color:#D4AF37; font-weight:900; margin-bottom:10px'>المستندات المرفوعة:</div>", unsafe_allow_html=True)
-        مستندات_جديدة = []
-        for i, مستند in enumerate(case['مستندات']):
-            if isinstance(مستند, str):
-                مستند = {"نوع": مستند, "محتوى": ""}
-            اسم_المستند = مستند.get('نوع', f'ملف رقم {i+1}')
-            محتوى_المستند = مستند.get('محتوى', '')
-            مستندات_جديدة.append({"نوع": اسم_المستند, "محتوى": محتوى_المستند})
-            col1, col2, col3 = st.columns([4,1,1])
-            with col1: st.write(f"📄 {اسم_المستند}")
-            with col2:
-                if محتوى_المستند:
-                    try:
-                        file_data = base64.b64decode(محتوى_المستند)
-                        st.download_button("📥 تحميل", data=file_data, file_name=اسم_المستند, mime="application/octet-stream", key=f"dl_{i}", use_container_width=True)
-                    except Exception:
-                        st.write("❌")
-            with col3:
-                if st.button("🗑️ حذف", key=f"del_{i}", use_container_width=True):
-                    case['مستندات'].pop(i); save_data(data); st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #FF5252; margin-bottom:15px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#FF5252; font-size:20px; font-weight:900; text-align:center; margin-bottom:10px'>5- جلسة الحكم</div>", unsafe_allow_html=True)
-    if case.get('حالة') == 'منتهية':
-        لون = "#4CAF50" if case.get('مسندة_ل_الحكم') == "الصالح" else "#FF5252"
-        st.markdown(f"<div style='background:#142038; padding:15px; border-radius:12px; border:2px solid {لون}; margin-bottom:10px'><b style='color:{لون}'>تاريخ جلسة الحكم:</b> {fmt_date_ar(case.get('تاريخ_الحكم'))}<br><b style='color:{لون}'>مسندة لـ:</b> {case.get('مسندة_ل_الحكم')}<br><b style='color:{لون}'>منطوق الحكم:</b> {case.get('منطوق_الحكم')}</div>", unsafe_allow_html=True)
-        st.success("✅ حفظت ونقلت للارشيف للمتابعه يتم الانتقال للارشيف")
-        with st.expander("✏️ تعديل بيانات الحكم"):
-            with st.form("edit_judgment_form"):
-                تاريخ_حكم_تعديل = date_input_dmy("تاريخ الحكم (يوم/شهر/سنة)", value=parse_date_safe(case.get('تاريخ_الحكم')) or datetime.now().date(), max_value=date(2100, 12, 31), key="edit_judg_date")
-                منطوق_الحكم_تعديل = st.text_area("منطوق الحكم", value=case.get('منطوق_الحكم',''), height=150)
-                مسندة_ل_تعديل = st.selectbox("مسندة لـ", ["الصالح", "الضد"], index=["الصالح", "الضد"].index(case.get('مسندة_ل_الحكم','الصالح')))
-                if st.form_submit_button("💾 حفظ تعديل الحكم", use_container_width=True, type="primary"):
-                    تاريخ_حكم_تعديل_نص = fmt_date_ar(تاريخ_حكم_تعديل)
-                    case['تاريخ_الحكم'] = تاريخ_حكم_تعديل_نص; case['منطوق_الحكم'] = منطوق_الحكم_تعديل; case['مسندة_ل_الحكم'] = مسندة_ل_تعديل
-                    for ج in reversed(case['جلسات']):
-                        if 'الحكم' in ج.get('الاجراء',''):
-                            ج['تاريخ'] = تاريخ_حكم_تعديل_نص; ج['الاجراء'] = f'الحكم - مسندة لـ {مسندة_ل_تعديل}'; ج['ملاحظات'] = منطوق_الحكم_تعديل; break
-                    case['تاريخ_جلسة'] = تاريخ_حكم_تعديل_نص; case['الاجراء'] = f'الحكم - مسندة لـ {مسندة_ل_تعديل}'
-                    save_data(data); st.success("✅ تم تعديل الحكم"); st.rerun()
-    else:
-        with st.form("judgment_form"):
-            st.markdown("<div style='background:#142038; padding:10px; border-radius:10px; margin-bottom:10px'>", unsafe_allow_html=True)
-            تاريخ_حكم = date_input_dmy("1- تاريخ الجلسة (يوم/شهر/سنة)", value=datetime.now().date(), max_value=date(2100, 12, 31), key="judg_date"); st.markdown("</div>", unsafe_allow_html=True)
-            st.markdown("<div style='background:#142038; padding:10px; border-radius:10px; margin-bottom:10px'>", unsafe_allow_html=True)
-            st.markdown("<label style='color:#FFD700; font-weight:900; font-size:16px'>2- منطوق الحكم</label>", unsafe_allow_html=True); منطوق_الحكم = st.text_area("منطوق الحكم", height=150, placeholder="اكتب منطوق الحكم هنا...", label_visibility="collapsed"); st.markdown("</div>", unsafe_allow_html=True)
-            st.markdown("<div style='background:#142038; padding:10px; border-radius:10px; margin-bottom:10px'>", unsafe_allow_html=True)
-            st.markdown("<label style='color:#FFD700; font-weight:900; font-size:16px'>3- مسندة لـ</label>", unsafe_allow_html=True); مسندة_ل = st.selectbox("مسندة لـ", ["الصالح", "الضد"], label_visibility="collapsed"); st.markdown("</div>", unsafe_allow_html=True)
-            if st.form_submit_button("💾 حفظ الحكم", use_container_width=True, type="primary"):
-                if not منطوق_الحكم:
-                    st.error("❌ لازم تكتب منطوق الحكم")
-                else:
-                    تاريخ_حكم_نص = fmt_date_ar(تاريخ_حكم)
-                    case['حالة'] = 'منتهية'; case['تاريخ_الحكم'] = تاريخ_حكم_نص; case['منطوق_الحكم'] = منطوق_الحكم; case['مسندة_ل_الحكم'] = مسندة_ل
-                    case['جلسات'].append({'تاريخ':تاريخ_حكم_نص,'الرول':'-','الاجراء':f'الحكم - مسندة لـ {مسندة_ل}','ملاحظات':منطوق_الحكم}); case['تاريخ_جلسة'] = تاريخ_حكم_نص; case['الاجراء'] = f'الحكم - مسندة لـ {مسندة_ل}'; save_data(data); st.success("✅ حفظت ونقلت للارشيف للمتابعه يتم الانتقال للارشيف"); st.session_state.page = "الأرشيف"; st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px; text-align:center'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#D4AF37; font-size:20px; font-weight:900; margin-bottom:10px'>🖨️ الطباعة والتقرير</div>", unsafe_allow_html=True)
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("🖨️ معاينة للطباعة", use_container_width=True, type="primary"):
-            html_report = print_case_report(case)
-            st.components.v1.html(html_report, height=800, scrolling=True)
-            st.success("✅ اضغط Ctrl+P للطباعة")
-    with col2:
-        html_report = print_case_report(case)
-        st.download_button(label="📥 تحميل التقرير",data=html_report.encode('utf-8'),file_name=f"تقرير_قضية_{case.get('رقم')}_{case.get('سنة')}.html",mime="text/html",use_container_width=True)
-    st.markdown("</div>", unsafe_allow_html=True)
-    st.markdown("<div style='background:#2A0A0A; padding:20px; border-radius:15px; border:3px solid #FF0000; margin-bottom:15px; text-align:center'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#FF0000; font-size:22px; font-weight:900; margin-bottom:10px'>⚠️ منطقة خطر</div>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#FFF; font-size:14px; margin-bottom:15px'>تحذير: حذف القضية نهائي ولا يمكن التراجع عنه</div>", unsafe_allow_html=True)
-    
-    if st.button("🗑️ حذف القضية نهائي", use_container_width=True, type="secondary"):
-        st.session_state.confirm_delete = True
-        st.rerun()
-
-    if st.session_state.get('confirm_delete', False):
-        st.warning("⚠️ هل انت متأكد 100% انك عايز تحذف القضية دي؟")
-        col1, col2 = st.columns(2)
-        with col1:
-            if st.button("نعم احذفها", use_container_width=True, type="primary"):
-                data["cases"] = [c for c in data["cases"] if c["id"]!= case["id"]]
-                save_data(data); st.session_state.confirm_delete = False
-                st.success("✅ تم حذف القضية بنجاح"); st.session_state.page = "الحصر"; st.rerun()
-        with col2:
-            if st.button("الغاء", use_container_width=True):
-                st.session_state.confirm_delete = False; st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
-
-# ============ الجزء الخامس: الأرشيف ============
-# ==============================================
-elif st.session_state.page == "الأرشيف":
-    data = load_data()
-
-    st.markdown("""
-    <style>
-        label { color: #FFD700 !important; font-weight: 900 !important; font-size: 15px !important; }
-        input::placeholder, textarea::placeholder {
-            color: #FFD700 !important;
-            opacity: 1 !important;
-            font-weight: 600;
-        }
-        .arch-table {width:100%; border-collapse:collapse; margin-bottom:10px;}
-        .arch-table td, .arch-table th {overflow-wrap:break-word; word-break:normal; white-space:normal;}
-    </style>
-    """, unsafe_allow_html=True)
-    
-    st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
-    st.markdown("<h2 style='color:#D4AF37; text-align:center'>📁 الأرشيف</h2>", unsafe_allow_html=True)
-    
-    if st.button("⬅️ العودة للرئيسية", use_container_width=True): 
-        st.session_state.page = "الرئيسية"; 
-        st.rerun()
-
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#FFF; font-size:18px; font-weight:900; text-align:center; margin-bottom:10px'>🔍 البحث عن قضية صدر فيها الحكم</div>", unsafe_allow_html=True)
-    col1, col2, col3 = st.columns([3,3,1])
-    with col1: بحث_مدعي = st.text_input("بحث بالاسم", placeholder="اكتب اي اسم")
-    with col2: بحث_رقم = st.text_input("بحث برقم وسنة", placeholder="مثال: 123 لسنة 2024")
-    with col3: st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True); بحث_زر = st.button("🔍 بحث", use_container_width=True, type="primary")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    قضايا_منتهية = [c for c in get_my_cases(data) if c.get("حالة") == "منتهية"]
-    
-    if بحث_زر:
-        if بحث_مدعي: 
-            بحث_مدعي = بحث_مدعي.lower()
-            قضايا_منتهية = [c for c in قضايا_منتهية if any(
-                بحث_مدعي in str(قيمة).lower() 
-                for قيمة in c.values() 
-                if isinstance(قيمة, str)
-            )]
-        if بحث_رقم: 
-            قضايا_منتهية = [c for c in قضايا_منتهية if بحث_رقم in f"{c.get('رقم')} لسنة {c.get('سنة')}"]
-
-    قضايا_جاري = [c for c in قضايا_منتهية if not c.get("تم_الحفظ_النهائي")]
-    قضايا_محفوظة = [c for c in قضايا_منتهية if c.get("تم_الحفظ_النهائي")]
-
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #FFD700; margin-bottom:15px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#FFD700; font-size:20px; font-weight:900; text-align:center; margin-bottom:15px'>1- احكام صادرة وجاري اتخاذ الاجراء اللازم بشأنها</div>", unsafe_allow_html=True)
-    
-    if قضايا_جاري:
-        for case in قضايا_جاري:
-            لون = "#4CAF50" if case.get('مسندة_ل_الحكم') == "الصالح" else "#FF5252"
-            
-            نوع = case.get('نوع', '').lower()
-            if 'استئناف' in نوع:
-                طرف1_عنوان = "المستأنف"
-                طرف2_عنوان = "المستأنف ضده"
-            elif 'طعن' in نوع:
-                طرف1_عنوان = "الطاعن"
-                طرف2_عنوان = "المطعون ضده"
-            else:
-                طرف1_عنوان = "المدعي"
-                طرف2_عنوان = "المدعي عليه"
-
-            st.markdown("<div style='background:#142038; padding:15px; border-radius:12px; border:2px solid #D4AF37; margin-bottom:10px'>", unsafe_allow_html=True)
-            
-            st.markdown(f"""
-            <table class='arch-table'>
-                <tr><th colspan='2' style='background:{لون}; color:#FFF; padding:10px; text-align:center; font-size:16px; border-radius:8px 8px 0 0;'>رقم {case.get('رقم')} لسنة {case.get('سنة')} - {case.get('نوع')}</th></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; width:35%; font-weight:900;'>المحكمة</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('محكمة_اسم')} {f'- مأمورية {case.get("مأمورية")}' if case.get('مأمورية') else ''}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>الدائرة</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('دائرة')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>الموضوع</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('موضوع')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>{طرف1_عنوان}</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('مدعي')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>{طرف2_عنوان}</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('مدعي_عليه')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>تاريخ الحكم</td><td style='background:#FFF; color:{لون}; padding:8px; font-weight:900;'>{fmt_date_ar(case.get('تاريخ_الحكم'))}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>المنطوق</td><td style='background:#FFF; color:{لون}; padding:8px; font-weight:900;'>{case.get('منطوق_الحكم')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900; border-radius:0 0 0 8px;'>مسندة لـ</td><td style='background:#FFF; color:{لون}; padding:8px; font-weight:900; border-radius:0 0 8px 0;'>{case.get('مسندة_ل_الحكم')}</td></tr>
-            </table>
-            """, unsafe_allow_html=True)
-            
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                if st.button("📄 فتح", key=f"open_{case['id']}", use_container_width=True):
-                    st.session_state.selected_case_id = case["id"]; st.session_state.page = "تفاصيل"; st.rerun()
-            with col2:
-                if st.button("💾 حفظ نهائي", key=f"save_{case['id']}", use_container_width=True):
-                    st.session_state.save_case_id = case["id"]; st.rerun()
-            with col3:
-                if st.button("🗑️ حذف", key=f"del_arch_{case['id']}", use_container_width=True):
-                    st.session_state.del_arch_id = case["id"]; st.rerun()
-            
-            if st.session_state.get('save_case_id') == case['id']:
-                with st.form(f"save_form_{case['id']}"):
-                    st.warning("حفظ القضية نهائي")
-                    سبب_الحفظ = st.text_area("سبب الحفظ", placeholder="مثال: تم الطعن / حكم نهائي / عدم جدوى")
-                    مستندات_الحفظ = st.file_uploader("ارفع مستندات الحفظ", type=['pdf','jpg','png','doc','docx'], accept_multiple_files=True)
-                    
-                    if st.form_submit_button("💾 تأكيد الحفظ النهائي", use_container_width=True, type="primary"):
-                        case['سبب_الحفظ'] = سبب_الحفظ
-                        case['مستندات_الحفظ'] = []
-                        for f in مستندات_الحفظ:
-                            file_base64 = base64.b64encode(f.getvalue()).decode('utf-8')
-                            case['مستندات_الحفظ'].append({"نوع": f.name, "محتوى": file_base64})
-                        case['تم_الحفظ_النهائي'] = True
-                        case['تاريخ_الحفظ'] = datetime.now().strftime("%d/%m/%Y")
-                        save_data(data); st.session_state.save_case_id = None
-                        st.success("✅ تم حفظ القضية نهائي"); st.rerun()
-
-            if st.session_state.get('del_arch_id') == case['id']:
-                st.error("⚠️ هل انت متأكد 100% من حذف القضية نهائي من الارشيف؟")
-                c1,c2 = st.columns(2)
-                with c1:
-                    if st.button("نعم احذف", key=f"confirm_del_{case['id']}"):
-                        data["cases"] = [c for c in data["cases"] if c["id"]!= case["id"]]
-                        save_data(data); st.session_state.del_arch_id = None; st.success("تم الحذف"); st.rerun()
-                with c2:
-                    if st.button("الغاء", key=f"cancel_del_{case['id']}"):
-                        st.session_state.del_arch_id = None; st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
-    else:
-        st.info("لا توجد احكام")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #4CAF50; margin-bottom:15px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#4CAF50; font-size:20px; font-weight:900; text-align:center; margin-bottom:15px'>2- احكام صادرة وتم اتخاذ الاجراء اللازم بشأنها وحفظت</div>", unsafe_allow_html=True)
-
-    if قضايا_محفوظة:
-        for case in قضايا_محفوظة:
-            نوع = case.get('نوع', '').lower()
-            if 'استئناف' in نوع:
-                طرف1_عنوان = "المستأنف"
-                طرف2_عنوان = "المستأنف ضده"
-            elif 'طعن' in نوع:
-                طرف1_عنوان = "الطاعن"
-                طرف2_عنوان = "المطعون ضده"
-            else:
-                طرف1_عنوان = "المدعي"
-                طرف2_عنوان = "المدعي عليه"
-
-            st.markdown("<div style='background:#142038; padding:15px; border-radius:12px; border:2px solid #4CAF50; margin-bottom:10px'>", unsafe_allow_html=True)
-            st.markdown(f"""
-            <table class='arch-table'>
-                <tr><th colspan='2' style='background:#4CAF50; color:#FFF; padding:10px; text-align:center; font-size:16px; border-radius:8px 8px 0 0;'>رقم {case.get('رقم')} لسنة {case.get('سنة')} - {case.get('نوع')}</th></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; width:35%; font-weight:900;'>المحكمة</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('محكمة_اسم')} {f'- مأمورية {case.get("مأمورية")}' if case.get('مأمورية') else ''}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>الدائرة</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('دائرة')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>الموضوع</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('موضوع')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>{طرف1_عنوان}</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('مدعي')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>{طرف2_عنوان}</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('مدعي_عليه')}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>تاريخ الحفظ</td><td style='background:#FFF; color:#4CAF50; padding:8px; font-weight:900;'>{fmt_date_ar(case.get('تاريخ_الحفظ'))}</td></tr>
-                <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900; border-radius:0 0 0 8px;'>سبب الحفظ</td><td style='background:#FFF; color:#FFD700; padding:8px; font-weight:900; border-radius:0 0 8px 0;'>{case.get('سبب_الحفظ')}</td></tr>
-            </table>
-            """, unsafe_allow_html=True)
-            
-            if case.get('مستندات_الحفظ'):
-                st.markdown("<div style='color:#D4AF37; margin-top:10px'>مستندات الحفظ:</div>", unsafe_allow_html=True)
-                for i, مستند in enumerate(case['مستندات_الحفظ']):
-                    file_data = base64.b64decode(مستند['محتوى'])
-                    st.download_button(f"📥 {مستند['نوع']}", data=file_data, file_name=مستند['نوع'], key=f"dl_save_{case['id']}_{i}")
-
-            col1, col2 = st.columns(2)
-            with col1:
-                if st.button("📄 فتح", key=f"open_saved_{case['id']}", use_container_width=True):
-                    st.session_state.selected_case_id = case["id"]; st.session_state.page = "تفاصيل"; st.rerun()
-            with col2:
-                if st.button("🗑️ حذف نهائي", key=f"del_saved_{case['id']}", use_container_width=True):
-                    st.session_state.del_saved_id = case["id"]; st.rerun()
-
-            if st.session_state.get('del_saved_id') == case['id']:
-                st.error("⚠️ هل انت متأكد 100% من حذف القضية نهائي؟")
-                c1,c2 = st.columns(2)
-                with c1:
-                    if st.button("نعم احذف", key=f"confirm_del_saved_{case['id']}"):
-                        data["cases"] = [c for c in data["cases"] if c["id"]!= case["id"]]
-                        save_data(data); st.session_state.del_saved_id = None; st.success("تم الحذف"); st.rerun()
-                with c2:
-                    if st.button("الغاء", key=f"cancel_del_saved_{case['id']}"):
-                        st.session_state.del_saved_id = None; st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
-    else:
-        st.info("لا توجد قضايا محفوظة نهائي")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-# ============ الجزء السادس: البحث ============
-# ================================================
-elif st.session_state.page == "بحث":
-    data = load_data()
-    
-    st.markdown("""
-    <style>
-        label { color: #FFD700 !important; font-weight: 900 !important; font-size: 15px !important; }
-        input::placeholder { color: #FFD700 !important; opacity: 1 !important; font-weight: 600; }
-        .search-detail-table {width:100%; border-collapse:collapse; margin-bottom:15px;}
-        .search-detail-table td {overflow-wrap:break-word; word-break:normal; white-space:normal;}
-        .plaintiff {background:#FFF3CD; color:#000; font-weight:700; border-radius:6px; padding:6px 8px; font-size:12px; text-align:right; overflow-wrap:break-word; word-break:normal;}
-        .plaintiff-hey2a {background:#DC3545!important; color:#FFF!important; font-weight:900; border-radius:6px; padding:6px 8px; font-size:12px; text-align:right; overflow-wrap:break-word; word-break:normal;}
-        .defendant {background:#CFF4FC; color:#000; font-weight:700; border-radius:6px; padding:6px 8px; font-size:12px; text-align:right; overflow-wrap:break-word; word-break:normal;}
-    </style>
-    """, unsafe_allow_html=True)
-    
-    st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
-    st.markdown("<h2 style='color:#4DA8DA; text-align:center'>🔍 البحث عن دعوى</h2>", unsafe_allow_html=True)
-
-    if st.button("⬅️ العودة للرئيسية", use_container_width=True, key="back_from_search"):
-        st.session_state.page = "الرئيسية"
-        st.rerun()
-
-    st.markdown("<div style='background:#1E2A47; padding:20px; border-radius:15px; border:2px solid #4DA8DA; margin-bottom:20px'>", unsafe_allow_html=True)
-    st.markdown("<div style='color:#FFF; font-size:18px; font-weight:900; text-align:center; margin-bottom:15px'>ابحث بالاسم او برقم وسنة الدعوى</div>", unsafe_allow_html=True)
-    
-    col1, col2 = st.columns(2)
-    with col1: 
-        بحث_اسم = st.text_input("بحث بالاسم", placeholder="اكتب اسم المدعي او المدعى عليه")
-    with col2: 
-        بحث_رقم = st.text_input("بحث برقم وسنة", placeholder="مثال: 123 لسنة 2024")
-    
-    بحث_زر = st.button("🔍 بحث", use_container_width=True, type="primary")
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    if بحث_زر:
-        if not بحث_اسم.strip() and not بحث_رقم.strip():
-            st.error("اكتب اسم او رقم للبحث")
+        selected_user_label = st.selectbox("اختر العضو لعرض حصرك العام", user_options, key="hasr_admin_user_select")
+        if selected_user_label == "جميع الأعضاء":
+            cases_base = list(all_cases)
+            selected_member_name = "جميع الأعضاء"
+            selected_member_area = ""
         else:
-            results = []
-            بحث_اسم = بحث_اسم.lower()
-            
-            for case in get_my_cases(data):
-                match = False
-                if بحث_اسم:
-                    if any(بحث_اسم in str(قيمة).lower() for قيمة in case.values() if isinstance(قيمة, str)):
-                        match = True
-                if بحث_رقم:
-                    رقم_كامل = f"{case.get('رقم','')} لسنة {case.get('سنة','')}"
-                    if بحث_رقم in رقم_كامل:
-                        match = True
-                if match:
-                    results.append(case)
+            chosen_u = label_to_user[selected_user_label]
+            c_uid = chosen_u.get("id")
+            c_uname = str(chosen_u.get("username") or "").strip()
+            c_dname = str(chosen_u.get("display_name") or "").strip()
+            cases_base = [
+                c for c in all_cases
+                if (c_uid is not None and c.get("owner_user_id") == c_uid)
+                or (c_uname and str(c.get("assigned_to") or "").strip() == c_uname)
+                or (c_dname and str(c.get("assigned_to") or "").strip() == c_dname)
+            ]
+            selected_member_name = chosen_u.get("display_name") or chosen_u.get("username") or ""
+            selected_member_area = chosen_u.get("insurance_area") or ""
 
-            if not results:
-                st.warning("⚠️ لا يوجد بحث مطابق")
-            else:
-                st.success(f"✅ تم العثور على {len(results)} نتيجة")
-                for idx, case in enumerate(results, 1):
-                    
-                    نوع = case.get('نوع', '').lower()
-                    if 'استئناف' in نوع:
-                        لقب1, لقب2 = "المستأنف:", "المستأنف ضده:"
-                    elif 'طعن' in نوع:
-                        لقب1, لقب2 = "الطاعن:", "المطعون ضده:"
-                    else:
-                        لقب1, لقب2 = "المدعي:", "المدعى عليه:"
+        cases = [c for c in cases_base if not c.get('تم_الحفظ_النهائي')]
+        # ترتيب الحصر العام وفقًا لآخر جلسة فقط من الأقدم للأحدث
+        cases.sort(key=_hasr_case_last_session_sort_key)
 
-                    if "الهيئة" in str(case.get('مدعي','')):
-                        طرف1_html = f"<div class='plaintiff-hey2a'><b>{لقب1}</b> {html.escape(str(case.get('مدعي','')))}</div>"
-                    else:
-                        طرف1_html = f"<div class='plaintiff'><b>{لقب1}</b> {html.escape(str(case.get('مدعي','')))}</div>"
-                    طرف2_html = f"<div class='defendant'><b>{لقب2}</b> {html.escape(str(case.get('مدعي_عليه','')))}</div>"
-                    خصوم = طرف1_html + "<div style='height:4px'></div>" + طرف2_html
-
-                    رقم_كامل = f"{case.get('رقم','')} لسنة {case.get('سنة','')}"
-                    محكمة_كاملة = f"{case.get('نوع','')} {case.get('محكمة_اسم','')}"
-                    if case.get('مأمورية',''): محكمة_كاملة += f"<br>مأمورية {case.get('مأمورية','')}"
-                    if case.get('دائرة',''): محكمة_كاملة += f"<br>دائرة {case.get('دائرة','')}"
-
-                    if case.get('حالة') == 'منتهية':
-                        حالة_لون = "#FF5252"
-                        مكان = "📁 الأرشيف"
-                    else:
-                        حالة_لون = "#4CAF50"
-                        مكان = "📋 الحصر العام"
-
-                    st.markdown("<div style='background:#1E2A47; padding:15px; border-radius:15px; border:2px solid #D4AF37; margin-bottom:15px'>", unsafe_allow_html=True)
-                    st.markdown(f"""
-                    <div class='table-scroll-wrap'><table class='case-table'>
-                    <tr><th>م</th><th>الرقم والسنة</th><th>المحكمة والدائرة</th><th>الخصوم</th><th>الموضوع</th><th>اخر جلسة</th><th>الحالة</th><th>المكان</th></tr>
-                    <tr>
-                        <td class='nowrap-cell'>{idx}</td>
-                        <td class='nowrap-cell'>{html.escape(رقم_كامل)}</td>
-                        <td>{محكمة_كاملة}</td>
-                        <td style='min-width:170px;'>{خصوم}</td>
-                        <td style='min-width:130px;'>{html.escape(str(case.get('موضوع','')))}</td>
-                        <td class='nowrap-cell' style='color:#FFD700; font-weight:900'>{html.escape(fmt_date_ar(case.get('تاريخ_جلسة','-'), '-'))}</td>
-                        <td class='nowrap-cell' style='color:{حالة_لون}; font-weight:900'>{html.escape(str(case.get('حالة','متداولة')))}</td>
-                        <td class='nowrap-cell' style='color:#4DA8DA; font-weight:900'>{مكان}</td>
-                    </tr>
-                    </table></div>
-                    """, unsafe_allow_html=True)
-
-                    st.markdown("<div style='background:#142038; padding:20px; border-radius:12px; border:2px solid #4DA8DA; margin-top:10px'>", unsafe_allow_html=True)
-                    st.markdown(f"<div style='color:#4DA8DA; font-size:20px; font-weight:900; text-align:center; margin-bottom:15px'>📄 تفاصيل كاملة - {رقم_كامل}</div>", unsafe_allow_html=True)
-                    
-                    st.markdown("<div style='color:#FFD700; font-size:16px; font-weight:900; margin-bottom:10px'>1- البيانات الاساسية</div>", unsafe_allow_html=True)
-                    st.markdown(f"""
-                    <table class='search-detail-table'>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; width:30%; font-weight:900;'>نوع الدعوى</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('نوع')}</td></tr>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>المحكمة</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('محكمة_اسم')} {f'- مأمورية {case.get("مأمورية")}' if case.get('مأمورية') else ''}</td></tr>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>الدائرة</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('دائرة')}</td></tr>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>الموضوع</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('موضوع')}</td></tr>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>{لقب1}</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('مدعي')}</td></tr>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>{لقب2}</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('مدعي_عليه')}</td></tr>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>الحالة الحالية</td><td style='background:#FFF; color:{حالة_لون}; padding:8px; font-weight:900;'>{case.get('حالة','متداولة')} - {مكان}</td></tr>
-                    </table>
-                    """, unsafe_allow_html=True)
-
-                    st.markdown("<div style='color:#FFD700; font-size:16px; font-weight:900; margin-bottom:10px'>2- اخر اجراء</div>", unsafe_allow_html=True)
-                    st.markdown(f"""
-                    <table class='search-detail-table'>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; width:30%; font-weight:900;'>تاريخ اخر جلسة</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{fmt_date_ar(case.get('تاريخ_جلسة','-'), '-')}</td></tr>
-                        <tr><td style='background:#1E2A47; color:#FFD700; padding:8px; font-weight:900;'>الاجراء</td><td style='background:#FFF; color:#000; padding:8px; font-weight:700;'>{case.get('الاجراء','-')}</td></tr>
-                    </table>
-                    """, unsafe_allow_html=True)
-
-                    if case.get('جلسات'):
-                        st.markdown("<div style='color:#FFD700; font-size:16px; font-weight:900; margin-bottom:10px'>3- سجل الجلسات</div>", unsafe_allow_html=True)
-                        جلسات_مرتبة = sorted(case['جلسات'], key=lambda x: date_sort_key(x.get("تاريخ","")), reverse=True)
-                        for ج in جلسات_مرتبة:
-                            st.markdown(f"<div style='background:#1E2A47; padding:10px; border-radius:8px; margin-bottom:5px; border:1px solid #D4AF37; overflow-wrap:break-word; word-break:normal;'><b style='color:#FFD700'>تاريخ:</b> <span style='color:#FFF'>{fmt_date_ar(ج.get('تاريخ'))}</span> | <b style='color:#FFD700'>الاجراء:</b> <span style='color:#FFF'>{ج.get('الاجراء')}</span> | <b style='color:#FFD700'>الحالة:</b> <span style='color:#FFF'>{ج.get('الحالة')}</span></div>", unsafe_allow_html=True)
-                    else:
-                        st.info("لا يوجد سجل جلسات مسجل")
-
-                    if case.get('مستندات'):
-                        st.markdown("<div style='color:#FFD700; font-size:16px; font-weight:900; margin:15px 0 10px 0'>4- المستندات المرفقة</div>", unsafe_allow_html=True)
-                        for i, مستند in enumerate(case['مستندات']):
-                            file_data = base64.b64decode(مستند['محتوى'])
-                            st.download_button(f"📥 تحميل {مستند['نوع']}", data=file_data, file_name=مستند['نوع'], key=f"dl_search_{case['id']}_{i}", use_container_width=True)
-                    else:
-                        st.info("لا يوجد مستندات مرفقة")
-                    
-                    st.markdown("</div>", unsafe_allow_html=True)
-                    st.markdown("</div>", unsafe_allow_html=True)
-# ============ مركز التنبيهات ====================
-# ================================================
-elif st.session_state.page == "التنبيهات":
-    st.markdown("<h1 style='text-align:center; color:#C9A961;'>مركز التنبيهات</h1>", unsafe_allow_html=True)
-    
-    if st.button("⬅️ العودة للرئيسية", use_container_width=True):
-        st.session_state.page = "الرئيسية"
-        st.rerun()
-
-    st.divider()
-    
-    with st.container(border=True):
-        st.markdown("<h2 style='text-align:center; color:#C9A961;'>ارسال التنبيهات بالايميل</h2>", unsafe_allow_html=True)
-        
-        if not st.session_state.get("saved_email"):
-            _u_email = str((st.session_state.get("user") or {}).get("email") or "").strip()
-            if _u_email:
-                st.session_state["saved_email"] = _u_email
-        user_email = st.text_input("سجل ايميلك عشان يجيلك التنبيهات", value=st.session_state.get("saved_email", ""), key="alert_email_input")
-
-        col1, col2 = st.columns(2)
-        with col1:
-            if st.button("1. حفظ الايميل", use_container_width=True):
-                if user_email and "@" in user_email:
-                    st.session_state['saved_email'] = user_email
-                    st.success(f"✅ تم حفظ الايميل: {user_email}")
-                else:
-                    st.warning("دخل ايميل صحيح")
-
-        with col2:
-            if st.button("2. 📧 ارسل التنبيهات دلوقتي", use_container_width=True):
-                if 'saved_email' in st.session_state:
-                    alerts = get_alert_cases()
-                    body = "<div style='direction:rtl; text-align:right; font-family:Arial;'>"
-                    body += "<h2 style='color:#C9A961; text-align:center;'>تنبيهات القضايا</h2>"
-                    
-                    body += "<h3 style='color:#FFD700;'>1. جلسات خلال 7 ايام</h3>"
-                    if alerts["sessions"]:
-                        for case in alerts["sessions"]:
-                            رقم_كامل = f"{case.get('رقم','')} لسنة {case.get('سنة','')}"
-                            body += f"<p style='border:1px solid #C9A961; padding:10px; border-radius:8px;'>"
-                            body += f"<b>رقم:</b> {رقم_كامل} <br> "
-                            body += f"<b>الموضوع:</b> {case.get('موضوع','')} <br> "
-                            body += f"<b>الجلسة:</b> {fmt_date_ar(case.get('تاريخ_جلسة',''))} - <b style='color:red;'>فاضل {case.get('days_left',0)} يوم</b>"
-                            body += f"</p>"
-                    else:
-                        body += "<p>✅ لا توجد جلسات قريبة</p>"
-
-                    body += "<h3 style='color:#FF4500;'>2. طعون خلال 15 يوم</h3>"
-                    if alerts["appeals"]:
-                        for case in alerts["appeals"]:
-                            رقم_كامل = f"{case.get('رقم','')} لسنة {case.get('سنة','')}"
-                            body += f"<p style='border:1px solid #FF4500; padding:10px; border-radius:8px;'>"
-                            body += f"<b>رقم:</b> {رقم_كامل} <br> "
-                            body += f"<b>الموضوع:</b> {case.get('موضوع','')} <br> "
-                            body += f"<b style='color:red;'>اخر ميعاد للطعن: {fmt_date_ar(case.get('deadline',''))} - فاضل {case.get('days_left_appeal',0)} يوم</b>"
-                            body += f"</p>"
-                    else:
-                        body += "<p>✅ لا توجد طعون قريبة</p>"
-                    body += "</div>"
-
-                    if send_email(st.session_state['saved_email'], "تنبيهات القضايا من النظام", body):
-                        st.success("✅ تم ارسال التنبيهات بنجاح للايميل")
-                else:
-                    st.error("❌ سجل الايميل الاول من الزرار اللي جنبه")
-
-    st.divider()
-    alerts = get_alert_cases()
-    st.markdown("<h3 style='text-align:center; color:#C9A961;'>التنبيهات الموجوده حاليا</h3>", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='text-align:center; color:#C9A961;'>الجلسات خلال 7 ايام</h2>", unsafe_allow_html=True)
-    if alerts["sessions"]:
-        for case in alerts["sessions"]:
-            رقم_كامل = f"{case.get('رقم','')} لسنة {case.get('سنة','')}"
-            with st.container(border=True):
-                st.write(f"**رقم القضية:** {رقم_كامل}")
-                st.write(f"**الموضوع:** {case.get('موضوع','')}")
-                st.write(f"**تاريخ الجلسة:** {fmt_date_ar(case.get('تاريخ_جلسة',''))}")
-                st.write(f"**فاضل:** {case.get('days_left',0)} يوم")
-    else:
-        st.info("لا توجد جلسات خلال 7 ايام")
-
-    st.markdown("<h2 style='text-align:center; color:#C9A961;'>الطعون خلال 15 يوم</h2>", unsafe_allow_html=True)
-    if alerts["appeals"]:
-        for case in alerts["appeals"]:
-            رقم_كامل = f"{case.get('رقم','')} لسنة {case.get('سنة','')}"
-            with st.container(border=True):
-                st.write(f"**رقم القضية:** {رقم_كامل}")
-                st.write(f"**الموضوع:** {case.get('موضوع','')}")
-                st.write(f"**اخر ميعاد للطعن:** {fmt_date_ar(case.get('deadline',''))}")
-                st.write(f"**فاضل:** {case.get('days_left_appeal',0)} يوم")
-    else:
-        st.info("لا توجد طعون خلال 15 يوم")
-        
-    st.divider()
-
-# ============ صفحة المكتبة القانونية ============
-# ==================================================
-elif st.session_state.page == "مكتبة":
-    data = load_data()
-    st.markdown('<h1 style="text-align: center; color: #FFD700;">المكتبة 📚<br>القانونية</h1>', unsafe_allow_html=True)
-    
-    if st.button("⬅️ العودة للصفحة الرئيسية", use_container_width=True):
-        st.session_state.page = "الرئيسية"
-        for k in ["selected_section", "search_filters", "show_upload"]:
-            st.session_state.pop(k, None)
-        st.rerun()
-
-    library_data = data.get("library", [])
-    my_library = [f for f in library_data if f.get("user_id") == st.session_state.user["id"]]
-
-    st.markdown("### 🔍 بحث سريع")
-    col1, col2 = st.columns([4,1])
-    with col1: 
-        search_query = st.text_input("اكتب اسم او رقم او سنة", key="search_q_lib", placeholder="مثال: 148 او تأمينات او 2019")
-    with col2: 
-        st.write("")
-        st.write("")
-        if st.button("🔍 بحث", use_container_width=True, key="btn_search_lib"):
-            if search_query.strip():
-                st.session_state.search_filters = {"q": search_query.strip()}
-                st.session_state.pop("selected_section", None)
-                st.rerun()
-            else:
-                st.warning("اكتب كلمة للبحث")
-
-    st.divider()
-
-    st.markdown("### 📁 الاقسام")
-    cols = st.columns(4)
-    for i, (section, color) in enumerate(LIBRARY_SECTIONS.items()):
-        with cols[i % 4]:
-            count = len([f for f in my_library if str(f.get("section")).strip() == str(section).strip()])
-            
-            if st.button(f"{section}", key=f"btn_section_{i}", use_container_width=True, help=f"عدد الملفات: {count}"):
-                st.session_state.selected_section = section
-                st.session_state.pop("search_filters", None)
-                st.rerun()
-            
-            st.markdown(f"<p style='text-align:center; color:{color}; font-size:12px; margin-top:-10px;'>({count} ملف)</p>", unsafe_allow_html=True)
-
-    st.divider()
-    
-    files_to_show = []
-    title = ""
-    
-    if "selected_section" in st.session_state:
-        sec = st.session_state.selected_section
-        title = f"📂 القسم: {sec}"
-        files_to_show = [f for f in my_library if str(f.get("section")).strip() == str(sec).strip()]
-        
-    elif "search_filters" in st.session_state:
-        q = st.session_state.search_filters["q"].lower()
-        title = f"🔍 نتائج البحث عن: '{q}'"
-        files_to_show = [
-            item for item in my_library 
-            if q in item.get("name","").lower() 
-            or q in item.get("number","").lower() 
-            or q in item.get("year","").lower()
-            or q in item.get("section","").lower()
-        ]
-    else:
-        title = "📂 اختار قسم من فوق"
-        files_to_show = []
-
-    if title:
-        st.subheader(title)
-        if "selected_section" in st.session_state or "search_filters" in st.session_state:
-            render_return_home_button("⬅️ العودة للرئيسية", key="lib_subview_home", reset_keys=["selected_section", "search_filters", "show_upload"])
-
-    if st.button("➕ اضافة مادة قانونية لمكتبتك", key="btn_add_lib", type="primary", use_container_width=True):
-        st.session_state.show_upload = True
-
-    if st.session_state.get("show_upload", False):
-        with st.form("form_add_doc_lib"):
-            section_select = st.selectbox("1- اختر القسم", list(LIBRARY_SECTIONS.keys()), key="sel_section")
-            doc_name = st.text_input("2- اسم المستند", placeholder="مثال: قانون التأمينات 148 لسنة 2019", key="inp_name")
-            col1, col2 = st.columns(2)
-            with col1: doc_number = st.text_input("3- الرقم", placeholder="148", key="inp_num")
-            with col2: doc_year = st.text_input("4- السنة", placeholder="2019", key="inp_year")
-            uploaded_file = st.file_uploader("5- ارفع الملف (جميع الصيغ مسموحة: PDF, Word, Excel, صور, وغيرها)", type=None, key="upl_file")
-            
-            if st.form_submit_button("💾 حفظ في القسم", use_container_width=True):
-                if uploaded_file and doc_name.strip() and section_select:
-                    file_base64 = base64.b64encode(uploaded_file.getvalue()).decode('utf-8')
-                    new_doc = {
-                        "id": secrets.token_hex(8),
-                        "user_id": st.session_state.user["id"],
-                        "name": doc_name.strip(), 
-                        "section": section_select.strip(),
-                        "number": doc_number.strip(),
-                        "year": doc_year.strip(),
-                        "file_type": uploaded_file.name.split('.')[-1],
-                        "content": file_base64
-                    }
-                    data.setdefault("library", []).append(new_doc)
-                    save_data(data)
-                    st.success(f"✅ تم حفظ '{doc_name}' في قسم '{section_select}'")
-                    st.session_state.show_upload = False
-                    st.session_state.selected_section = section_select
-                    st.rerun()
-                else:
-                    st.error("❌ لازم تختار قسم + اسم + ملف")
-
-    if files_to_show:
-        st.write(f"عدد الملفات: {len(files_to_show)}")
-        for doc in files_to_show:
-            color = LIBRARY_SECTIONS.get(doc.get("section"), "#7F8C8D")
-            st.markdown(f"<div style='border-right:5px solid {color}; padding:12px; margin:8px 0; background:#1e1e1e; border-radius:8px;'>", unsafe_allow_html=True)
-            st.markdown(f"**{doc.get('name')}**")
-            st.caption(f"رقم: {doc.get('number','-')} | سنة: {doc.get('year','-')}")
-            
-            col_open, col1, col2 = st.columns([2,2,1])
-            with col_open:
-                if st.button("📂 فتح", key=f"open_lib_{doc['id']}", use_container_width=True):
-                    if st.session_state.get("open_lib_doc_id") == doc["id"]:
-                        st.session_state.pop("open_lib_doc_id", None)
-                    else:
-                        st.session_state["open_lib_doc_id"] = doc["id"]
-                    st.rerun()
-            with col1:
-                if doc.get("content"):
-                    file_data = base64.b64decode(doc["content"])
-                    file_name = f"{doc.get('name')}.{doc.get('file_type')}"
-                    mime_type = {
-                        "pdf":"application/pdf",
-                        "doc":"application/msword",
-                        "docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "jpg":"image/jpeg",
-                        "png":"image/png"
-                    }.get(doc.get('file_type'),"application/octet-stream")
-                    st.download_button("⬇️ تحميل", data=file_data, file_name=file_name, mime=mime_type, key=f"dl_{doc['id']}", use_container_width=True)
-            
-            with col2:
-                if doc.get("user_id") == st.session_state.user["id"]:
-                    if st.button("🗑️ حذف", key=f"del_{doc['id']}", use_container_width=True):
-                        data["library"] = [d for d in data["library"] if d["id"] != doc["id"]]
-                        save_data(data)
-                        st.rerun()
-
-            st.markdown('</div>', unsafe_allow_html=True)
-            if st.session_state.get("open_lib_doc_id") == doc["id"] and doc.get("content"):
-                @st.dialog(f"📖 {doc.get('name', 'عرض المستند')}", width="large")
-                def _show_lib_doc_dialog(_doc=doc):
-                    _ftype = str(_doc.get("file_type") or "").lower().lstrip(".").strip()
-                    _raw_b64 = _doc["content"]
-                    _raw_bytes = base64.b64decode(_raw_b64)
-                    _dl_name = f"{_doc.get('name', 'document')}.{_ftype}" if _ftype else _doc.get('name', 'document')
-                    _mime = {
-                        "pdf": "application/pdf",
-                        "doc": "application/msword",
-                        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "xls": "application/vnd.ms-excel",
-                        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        "jpg": "image/jpeg",
-                        "jpeg": "image/jpeg",
-                        "png": "image/png",
-                        "txt": "text/plain"
-                    }.get(_ftype, "application/octet-stream")
-
-                    if _ftype in ("jpg", "jpeg", "png", "gif", "webp", "bmp"):
-                        st.image(_raw_bytes, caption=_doc.get("name"), use_container_width=True)
-                    elif _ftype == "pdf":
-                        _pdf_html = f'''
-                        <div style="width:100%; height:620px; border:1px solid #444; border-radius:8px; overflow:hidden; background:#2b2b2b;">
-                            <object data="data:application/pdf;base64,{_raw_b64}#toolbar=1&navpanes=0" type="application/pdf" width="100%" height="100%">
-                                <embed src="data:application/pdf;base64,{_raw_b64}#toolbar=1" type="application/pdf" width="100%" height="100%" />
-                            </object>
-                        </div>
-                        '''
-                        st.components.v1.html(_pdf_html, height=635, scrolling=True)
-                    elif _ftype in ("txt", "md", "csv", "json", "xml", "log", "html", "htm", "py"):
-                        try:
-                            _text_preview = _raw_bytes.decode("utf-8")
-                        except UnicodeDecodeError:
-                            _text_preview = _raw_bytes.decode("cp1256", errors="replace")
-                        st.text_area("محتوى المادة القانونية", value=_text_preview, height=450, key=f"txt_prev_{_doc['id']}")
-                    elif _ftype == "docx":
-                        try:
-                            from docx import Document as _DocxDoc
-                            import io as _io
-                            _d = _DocxDoc(_io.BytesIO(_raw_bytes))
-                            _paras = [p.text for p in _d.paragraphs if p.text.strip()]
-                            for _t in _d.tables:
-                                for _r in _t.rows:
-                                    _row_txt = " | ".join(c.text.strip() for c in _r.cells if c.text.strip())
-                                    if _row_txt:
-                                        _paras.append(_row_txt)
-                            st.text_area("محتوى المستند", value="\n".join(_paras) if _paras else "المستند فارغ.", height=450, key=f"docx_prev_{_doc['id']}")
-                        except Exception:
-                            st.info("تعذر عرض معاينة النص مباشرة. يمكنك تحميل الملف لفتحه على جهازك.")
-                    elif _ftype == "doc":
-                        try:
-                            import re as _re
-                            _decoded = _raw_bytes.decode("utf-16-le", errors="ignore")
-                            _clean = _re.sub(r'[^\u0600-\u06FFa-zA-Z0-9\s.,،؛:؟!()\-/\n]', '', _decoded)
-                            _clean = "\n".join([ln.strip() for ln in _clean.splitlines() if len(ln.strip()) > 2])
-                            if len(_clean.strip()) > 20:
-                                st.text_area("محتوى مستند Word (.doc)", value=_clean, height=450, key=f"doc_prev_{_doc['id']}")
-                            else:
-                                st.info("صيغة (.doc) القديمة لا تدعم العرض المباشر بالكامل. اضغط تحميل بالأسفل لفتحه.")
-                        except Exception:
-                            st.info("صيغة (.doc) القديمة لا تدعم العرض المباشر بالكامل. اضغط تحميل بالأسفل لفتحه.")
-                    elif _ftype in ("xlsx", "xls"):
-                        try:
-                            import pandas as _pd
-                            import io as _io
-                            _df = _pd.read_excel(_io.BytesIO(_raw_bytes))
-                            st.dataframe(_df, use_container_width=True, height=420)
-                        except Exception:
-                            st.info("يمكنك تحميل ملف Excel لفتحه على جهازك.")
-                    else:
-                        st.info(f"معاينة صيغة ({_ftype.upper()}) غير مدعومة مباشرة في المتصفح. يمكنك تحميل الملف أدناه.")
-
-                    _c_dl, _c_close = st.columns(2)
-                    with _c_dl:
-                        st.download_button("⬇️ تحميل الملف", data=_raw_bytes, file_name=_dl_name, mime=_mime, key=f"dlg_dl_{_doc['id']}", use_container_width=True)
-                    with _c_close:
-                        if st.button("❌ إغلاق", key=f"dlg_close_{_doc['id']}", use_container_width=True):
-                            st.session_state.pop("open_lib_doc_id", None)
-                            st.rerun()
-
-                _show_lib_doc_dialog()
-    
-    elif "selected_section" in st.session_state:
-        st.warning(f"القسم '{st.session_state.selected_section}' فاضي. ارفع اول ملف من الزرار اللي فوق")
-    elif "search_filters" in st.session_state:
-        st.info("مفيش نتائج للبحث ده")
-    else:
-        st.info("اختار قسم من الازرار اللي فوق عشان تشوف الملفات")
-
-# ===========
-# =========== الجزء الثامن: التقارير =========
-# ==================== القسم 1 من 2 =================
-
-def get_export_html(content_html, title):
-    import html as _html
-    safe_title = _html.escape(str(title or "تقرير"))
-    return f"""<!DOCTYPE html>
-<html dir="rtl" lang="ar">
-<head>
-<meta charset="UTF-8">
-<title>{safe_title}</title>
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
-    body {{ font-family: "Cairo", "Times New Roman", serif; direction: rtl; background: white; color: black; padding: 20px; }}
-  .case-table {{width:100%; border-collapse:collapse; font-size:12px; margin-top:12px; direction:rtl;}}
-  .case-table th {{ background: #B8860B; color:#000; padding:8px; border:1px solid #8B6914; font-weight:900; text-align:center; }}
-  .case-table td {{padding:6px; border:1px solid #B8860B; text-align:center; background:#fff; color:#000;}}
-  .table-container {{overflow-x:auto}}
-    h1, h2, h3 {{ color: #8B6914!important; text-align: center; }}
-</style>
-</head>
-<body>
-{content_html}
-</body>
-</html>"""
-
-if st.session_state.page == "تقارير":
-    import io
-    import re
-    import html as _html
-    import pandas as pd
-    from datetime import datetime
-    from openpyxl.styles import Alignment, Font, PatternFill
-
-    data = load_data()
-    my_cases = get_my_cases(data)
-
-    def _norm_ar(txt):
-        s = str(txt or "").strip().lower()
-        s = re.sub(r"[\u064B-\u065F\u0670]", "", s)  # إزالة التشكيل
-        s = re.sub(r"[أإآٱ]", "ا", s)
-        s = s.replace("ة", "ه").replace("ى", "ي")
-        s = re.sub(r"\s+", " ", s)
-        return s
-
-    def _parse_date_safe(val):
-        s = str(val or "").strip()
-        if not s:
-            return None
-        for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%Y/%m/%d", "%d/%m/%Y"):
-            try:
-                return datetime.strptime(s[:10], fmt).date()
-            except Exception:
-                pass
-        return None
-
-    def _fmt_result_date(val):
-        d = _parse_date_safe(val)
-        if d is not None:
-            return d.strftime("%d/%m/%Y")
-        return str(val or "")
-
-    def _build_excel_bytes(df):
-        excel_buffer = io.BytesIO()
-        with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
-            df.to_excel(writer, index=False, sheet_name="Sheet1")
-            ws = writer.sheets["Sheet1"]
-            ws.sheet_view.rightToLeft = True
-            ws.freeze_panes = "A2"
-            header_fill = PatternFill(start_color="B8860B", end_color="B8860B", fill_type="solid")
-            header_font = Font(bold=True, color="000000")
-            for row_idx, row in enumerate(ws.iter_rows(), 1):
-                for cell in row:
-                    cell.alignment = Alignment(horizontal="right", vertical="center", wrap_text=True)
-                    if row_idx == 1:
-                        cell.fill = header_fill
-                        cell.font = header_font
-            for col in ws.columns:
-                letter = col[0].column_letter
-                max_len = max((len(str(cell.value or "")) for cell in col), default=10)
-                ws.column_dimensions[letter].width = min(max(max_len + 4, 16), 55)
-        return excel_buffer.getvalue()
-
-    def _build_footer(عضو_قانوني, مدير_ادارة, مدير_عام):
-        safe_odo = _html.escape(str(عضو_قانوني or ""))
-        safe_mgr = _html.escape(str(مدير_ادارة or ""))
-        safe_gm = _html.escape(str(مدير_عام or ""))
-        return f"""<div style="margin-top:25px; color:#B8860B; font-size:12px;"><p style="text-align:center; margin-bottom:20px; font-size:13px; font-weight:700;">تفضلوا بقبول وافر الاحترام والتقدير،</p><table style="width:100%;"><tr><td style="width:50%; text-align:right; vertical-align:top;"><div style="font-weight:900;">العضو القانوني</div><br><div style="margin-top:4px;">{safe_odo}</div><div style="margin-top:12px;">....................</div><div style="margin-top:20px;">تحرر في: {datetime.now().strftime('%d/%m/%Y')}</div></td><td style="width:50%; text-align:left; vertical-align:top;"><div style="font-weight:900;">مدير إدارة القضايا</div><br><div style="margin-top:4px;">{safe_mgr}</div><div style="margin-top:12px;">....................</div></td></tr></table><div style="text-align:center; margin-top:20px;"><div style="font-weight:900; color:#dc3545;">مدير عام الإدارات القانونية</div><br><div style="margin-top:4px;">{safe_gm}</div><div style="margin-top:12px;">....................</div></div></div>"""
-
-    def _export_pdf_with_signatures(df_export, title_text, region_val, odo_val, lawyer_val, mgr_val, gm_val):
-        return to_pdf(df_export, title_text, region_val, odo_val, lawyer_val, mgr_val, gm_val)
-
-    def _export_word_rtl(df_export, title_text, region_val, odo_val, lawyer_val, mgr_val, gm_val):
-        raw_bytes = to_word(df_export, title_text, region_val, odo_val, lawyer_val, mgr_val, gm_val)
-        try:
-            import io as _io
-            from docx import Document as _DocxDocument
-            from docx.enum.table import WD_TABLE_ALIGNMENT
-            from docx.oxml import OxmlElement
-            from docx.oxml.ns import qn
-
-            doc = _DocxDocument(_io.BytesIO(raw_bytes))
-
-            for sec in doc.sections:
-                secPr = sec._sectPr
-                if secPr.find(qn("w:bidi")) is None:
-                    secPr.append(OxmlElement("w:bidi"))
-
-            def _apply_rtl_runs(p):
-                pPr = p._p.get_or_add_pPr()
-                if pPr.find(qn("w:bidi")) is None:
-                    pPr.append(OxmlElement("w:bidi"))
-                for r in p.runs:
-                    rPr = r._r.get_or_add_rPr()
-                    if rPr.find(qn("w:rtl")) is None:
-                        rPr.append(OxmlElement("w:rtl"))
-
-            for p in doc.paragraphs:
-                _apply_rtl_runs(p)
-
-            for tbl in doc.tables:
-                tbl.alignment = WD_TABLE_ALIGNMENT.RIGHT
-                tblPr = tbl._tbl.tblPr
-                if tblPr.find(qn("w:bidiVisual")) is None:
-                    tblPr.append(OxmlElement("w:bidiVisual"))
-                for row in tbl.rows:
-                    trPr = row._tr.get_or_add_trPr()
-                    if trPr.find(qn("w:cantSplit")) is None:
-                        trPr.append(OxmlElement("w:cantSplit"))
-                    for cell in row.cells:
-                        for p in cell.paragraphs:
-                            _apply_rtl_runs(p)
-
-            out_buf = _io.BytesIO()
-            doc.save(out_buf)
-            return out_buf.getvalue()
-        except Exception:
-            return raw_bytes
-
-    def _render_export_buttons(prefix_key, file_prefix, df_export, full_html, title_text, region_val, odo_val, lawyer_val, mgr_val, gm_val):
-        if df_export is None or df_export.empty or not full_html:
+        if not cases:
+            st.info("لا توجد قضايا مسجلة في الحصر العام")
+            render_return_home_button("⬅️ العودة للرئيسية", key="hasr_admin_empty_home")
             return
-        html_export = get_export_html(full_html, title_text)
-        c1, c2, c3, c4 = st.columns(4)
+
+        rows = [
+            _build_hasr_row_dict(c, idx, show_member_col=(selected_user_label == "جميع الأعضاء"), users_by_id=users_by_id)
+            for idx, c in enumerate(cases, 1)
+        ]
+        _render_fast_hasr_table(rows)
+
+        df_hasr = pd.DataFrame(rows)
+        title_txt = (
+            f"الحصر العام للقضايا - {selected_member_name}"
+            + (f" - منطقة {selected_member_area}" if selected_member_area else "")
+            if selected_user_label != "جميع الأعضاء"
+            else "الحصر العام للقضايا - جميع الأعضاء"
+        )
+        c1, c2, c3 = st.columns(3)
         with c1:
             st.download_button(
-                "🌐 HTML",
-                data=html_export.encode("utf-8"),
-                file_name=report_download_name(file_prefix, odo_val, lawyer_val, region_val, "html"),
-                mime="text/html",
+                "📊 تحميل Excel",
+                data=to_excel(df_hasr, title_txt),
+                file_name=report_download_name("الحصر العام", selected_member_name if selected_user_label != "جميع الأعضاء" else "جميع الأعضاء", "", selected_member_area, "xlsx"),
                 use_container_width=True,
-                key=f"html_{prefix_key}"
+                key="hasr_admin_dl_xlsx"
             )
         with c2:
             st.download_button(
-                "📄 استخراج PDF",
-                data=_export_pdf_with_signatures(df_export, title_text, region_val, odo_val, lawyer_val, mgr_val, gm_val),
-                file_name=report_download_name(file_prefix, odo_val, lawyer_val, region_val, "pdf"),
-                mime="application/pdf",
+                "📄 تحميل Word",
+                data=to_word(df_hasr, title_txt, selected_member_area, member_name=selected_member_name if selected_user_label != "جميع الأعضاء" else ""),
+                file_name=report_download_name("الحصر العام", selected_member_name if selected_user_label != "جميع الأعضاء" else "جميع الأعضاء", "", selected_member_area, "docx"),
                 use_container_width=True,
-                key=f"pdf_{prefix_key}"
+                key="hasr_admin_dl_docx"
             )
         with c3:
             st.download_button(
-                "📝 Word",
-                data=_export_word_rtl(df_export, title_text, region_val, odo_val, lawyer_val, mgr_val, gm_val),
-                file_name=report_download_name(file_prefix, odo_val, lawyer_val, region_val, "docx"),
-                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "📕 تحميل PDF",
+                data=to_pdf(df_hasr, title_txt, selected_member_area, member_name=selected_member_name if selected_user_label != "جميع الأعضاء" else ""),
+                file_name=report_download_name("الحصر العام", selected_member_name if selected_user_label != "جميع الأعضاء" else "جميع الأعضاء", "", selected_member_area, "pdf"),
                 use_container_width=True,
-                key=f"word_{prefix_key}"
+                key="hasr_admin_dl_pdf"
             )
-        with c4:
-            st.download_button(
-                "⬇️ Excel",
-                data=_build_excel_bytes(df_export),
-                file_name=report_download_name(file_prefix, odo_val, lawyer_val, region_val, "xlsx"),
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
-                key=f"xlsx_{prefix_key}"
-            )
+        render_return_home_button("⬅️ العودة للرئيسية", key="hasr_admin_bottom_home")
+        return
 
-    st.markdown("""
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
-  .case-table {width:100%; border-collapse:collapse; font-size:10px; margin-top:12px; direction:rtl; font-family: "Cairo", sans-serif;}
-  .case-table th {background: linear-gradient(135deg, #8B6914 0%, #B8860B 100%); color:#000; padding:5px; border:1px solid #8B6914; font-weight:900; text-align:center; white-space: nowrap; font-size:10px;}
-  .case-table td {padding:4px; border:1px solid #B8860B; text-align:center; background:#1E2A47; color:#fff; font-size:10px;}
-  .table-container {overflow-x:auto}
-    h1, h2, h3, h4, label {color: #B8860B!important; font-family: "Cairo", sans-serif;}
-  .stButton>button {border: 2px solid #B8860B!important; color: #B8860B!important; font-family: "Cairo", sans-serif; font-size:13px;}
-  .stButton>button:hover {background: #B8860B!important; color: #000!important;}
-    [data-testid="stTab"] button {color: #B8860B!important; font-family: "Cairo", sans-serif; font-size:13px;}
-    [data-testid="stTab"] button[aria-selected="true"] {border-bottom: 3px solid #B8860B!important;}
-    </style>
-    """, unsafe_allow_html=True)
+    cases = [c for c in get_my_cases(data) if not c.get('تم_الحفظ_النهائي')]
+    # ترتيب الحصر العام وفقًا لآخر جلسة فقط من الأقدم للأحدث
+    cases.sort(key=_hasr_case_last_session_sort_key)
 
-    st.markdown("<h2 style='color:#B8860B; text-align:center; font-family: Cairo; font-size:18px;'>📑 مركز التقارير الحكومية</h2>", unsafe_allow_html=True)
-    if st.button("⬅️ العودة للرئيسية", use_container_width=True):
-        st.session_state.page = "الرئيسية"
-        st.rerun()
+    if not cases:
+        st.info("لا توجد قضايا مسجلة في الحصر العام")
+        render_return_home_button("⬅️ العودة للرئيسية", key="hasr_empty_home")
+        return
 
-    if 'last_report_html' not in st.session_state:
-        st.session_state.last_report_html = ""
-        st.session_state.last_report_title = "تقرير"
-    if 'last_report_df' not in st.session_state:
-        st.session_state.last_report_df = pd.DataFrame()
-    if 'tab_reports_cache' not in st.session_state:
-        st.session_state.tab_reports_cache = {}
+    rows = [_build_hasr_row_dict(c, idx, show_member_col=False) for idx, c in enumerate(cases, 1)]
+    _render_fast_hasr_table(rows)
 
-    tab1, tab2, tab4 = st.tabs(["📊 بيان بجميع الدعاوى المتداولة", "⚖️ بيان الاحكام", "📊 بيان عددي"])
+    df_hasr = pd.DataFrame(rows)
+    member_disp_name = user.get("display_name") or user.get("username") or ""
+    member_area_name = user.get("insurance_area") or ""
+    title_txt = f"الحصر العام للقضايا - {member_disp_name}" + (f" - منطقة {member_area_name}" if member_area_name else "")
 
-    def report_header(region, title, مدير_عام, مدير_ادارة, عضو_قانوني):
-        safe_region = _html.escape(str(region or ""))
-        safe_title = _html.escape(str(title or ""))
-        return f"""<div style="text-align:right; color:#B8860B; border:2px double #B8860B; padding:12px 10px; background: #0A1428; border-radius:5px; margin-bottom:12px;">
-        <h2 style="margin:2px 0; font-size:15px; font-weight:900;">الهيئة القومية للتأمين الاجتماعي</h2>
-        <h3 style="margin:1px 0; font-size:12px; font-weight:700;">الإدارة المركزية للإدارات القانونية</h3>
-        <h3 style="margin:4px 0; font-size:12px; font-weight:700;">ديوان عام منطقة {safe_region}</h3>
-        <hr style="border:1px solid #B8860B; margin:8px 0;">
-        <h3 style="margin:6px 0; font-size:13px; font-weight:900; text-align:center; text-decoration: underline;"> {safe_title} </h3>
-        </div>"""
-
-    # ======= تبويب 1: الدعاوى المتداولة =========
-    with tab1:
-        st.markdown("<div style='background:#1E2A47; padding:12px; border-radius:8px; border:2px solid #B8860B; margin-bottom:12px'>", unsafe_allow_html=True)
-        نوع_تقرير_متداولة = st.selectbox("نوع البيان", ["بيان بجميع الدعاوى المتداولة", "بيان بالدعاوى المتداولة حسب موضوع الدعوى"], key="no1_tقرير")
-        colA, colB, colC = st.columns(3)
-        with colA: region = st.text_input("ديوان عام منطقة", key="region1")
-        with colB: مدير_عام1 = st.text_input("اسم مدير عام الإدارات القانونية", key="modir1")
-        with colC: مدير_ادارة1 = st.text_input("اسم مدير إدارة القضايا", key="modir_idara1")
-        عضو_قانوني1 = st.text_input("اسم العضو القانوني", key="odo1")
-        filter_by_period1 = st.checkbox("تحديد مدة زمنية (من / إلى)", value=False, key="filter_period1")
-        if filter_by_period1:
-            col1, col2, col3 = st.columns(3)
-            with col1: from_date = st.date_input("من الفترة", format="DD/MM/YYYY", key="from1")
-            with col2: to_date = st.date_input("حتى الفترة", format="DD/MM/YYYY", key="to1")
-            with col3: lawyer = st.text_input("طرف الاستاذ/ المحامي", key="lawyer1")
-        else:
-            from_date = None
-            to_date = None
-            lawyer = st.text_input("طرف الاستاذ/ المحامي", key="lawyer1")
-        topic = ""
-        if "حسب موضوع" in نوع_تقرير_متداولة:
-            topic = st.text_input("موضوع الدعوى للفلترة", key="topic1")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        if st.button("🔍 عرض بيان الدعاوى المتداولة", use_container_width=True, type="primary", key="show1"):
-            cases = [c for c in my_cases if str(c.get('حالة', '')).strip() == 'متداولة']
-            if filter_by_period1 and from_date and to_date:
-                فلترة_بالمدة = []
-                for c in cases:
-                    ت_جلسة = _parse_date_safe(c.get('تاريخ_جلسة'))
-                    if ت_جلسة and from_date <= ت_جلسة <= to_date:
-                        فلترة_بالمدة.append(c)
-                cases = فلترة_بالمدة
-            if "حسب موضوع" in نوع_تقرير_متداولة and topic.strip():
-                t_norm = _norm_ar(topic)
-                cases = [c for c in cases if t_norm in _norm_ar(c.get('موضوع', ''))]
-            cases = sorted(cases, key=lambda x: date_sort_key(x.get("تاريخ_جلسة", "")), reverse=True)
-            if filter_by_period1 and from_date and to_date:
-                title = f"{نوع_تقرير_متداولة} خلال الفترة من {from_date.strftime('%d/%m/%Y')} إلى {to_date.strftime('%d/%m/%Y')} طرف الاستاذ/ {lawyer} المحامي"
-            else:
-                title = f"{نوع_تقرير_متداولة} حتى الآن طرف الاستاذ/ {lawyer} المحامي"
-            header_html = report_header(region, title, مدير_عام1, مدير_ادارة1, عضو_قانوني1)
-            if not cases:
-                st.session_state.tab_reports_cache.pop("tab1", None)
-                st.warning("⚠️ لا توجد دعاوى متداولة في الفترة المحددة" if filter_by_period1 else "⚠️ لا توجد دعاوى متداولة")
-            else:
-                table_html = "<table class='case-table'><tr><th>م</th><th>رقم</th><th>سنة</th><th>المحكمة والدائرة</th><th>الخصوم</th><th>الموضوع</th><th>اخر جلسة</th><th>الاجراء</th><th>ملاحظات</th></tr>"
-                df_data = []
-                for idx, c in enumerate(cases, 1):
-                    محكمة = f"{c.get('نوع','')} {c.get('محكمة_اسم','')}"
-                    if c.get('مأمورية'): محكمة += f" - مأمورية {c.get('مأمورية')}"
-                    if c.get('دائرة'): محكمة += f" - دائرة {c.get('دائرة')}"
-                    مدعي = str(c.get('مدعي', '') or '')
-                    مدعي_عليه = str(c.get('مدعي_عليه', '') or '')
-                    safe_خصوم = f"{_html.escape(مدعي)} ضد {_html.escape(مدعي_عليه)}"
-                    خصوم_html = f"<span style='color:#dc3545; font-weight:900'>{safe_خصوم}</span>" if "الهيئة" in مدعي else safe_خصوم
-                    جلسة_عرض = _fmt_result_date(c.get('تاريخ_جلسة', ''))
-                    table_html += (
-                        f"<tr><td>{idx}</td>"
-                        f"<td>{_html.escape(str(c.get('رقم','')))}</td>"
-                        f"<td>{_html.escape(str(c.get('سنة','')))}</td>"
-                        f"<td>{_html.escape(محكمة)}</td>"
-                        f"<td>{خصوم_html}</td>"
-                        f"<td>{_html.escape(str(c.get('موضوع','')))}</td>"
-                        f"<td><b style='color:#B8860B'>{_html.escape(جلسة_عرض)}</b></td>"
-                        f"<td>{_html.escape(str(c.get('الاجراء','')))}</td>"
-                        f"<td>{_html.escape(str(c.get('ملاحظات','')))}</td></tr>"
-                    )
-                    df_data.append({
-                        'م': idx, 'رقم': c.get('رقم', ''), 'سنة': c.get('سنة', ''), 'المحكمة': محكمة,
-                        'الخصوم': f"{مدعي} ضد {مدعي_عليه}", 'الموضوع': c.get('موضوع', ''),
-                        'اخر جلسة': جلسة_عرض, 'الاجراء': c.get('الاجراء', ''), 'ملاحظات': c.get('ملاحظات', '')
-                    })
-                table_html += "</table>"
-                footer = _build_footer(عضو_قانوني1, مدير_ادارة1, مدير_عام1)
-                full_html = header_html + f"<div class='table-container'>{table_html}</div>" + footer
-                df_res = pd.DataFrame(df_data)
-                st.session_state.last_report_html = full_html
-                st.session_state.last_report_title = f"بيان_الدعاوى_المتداولة_{region}"
-                st.session_state.last_report_df = df_res
-                st.session_state.tab_reports_cache["tab1"] = {
-                    "count_msg": f"✅ تم العثور على {len(cases)} دعوى متداولة",
-                    "full_html": full_html,
-                    "df": df_res,
-                    "title": title,
-                    "region": region,
-                    "odo": عضو_قانوني1,
-                    "lawyer": lawyer,
-                    "mgr": مدير_ادارة1,
-                    "gm": مدير_عام1,
-                }
-
-        if "tab1" in st.session_state.tab_reports_cache:
-            rep1 = st.session_state.tab_reports_cache["tab1"]
-            st.success(rep1["count_msg"])
-            st.markdown(rep1["full_html"], unsafe_allow_html=True)
-            _render_export_buttons(
-                "dlx1", "بيان_الدعاوى_المتداولة", rep1["df"], rep1["full_html"],
-                rep1["title"], rep1["region"], rep1["odo"], rep1["lawyer"], rep1["mgr"], rep1["gm"]
-            )
-    # ======== تبويب 2: الاحكام =========
-    with tab2:
-        st.markdown("<div style='background:#1E2A47; padding:12px; border-radius:8px; border:2px solid #B8860B; margin-bottom:12px'>", unsafe_allow_html=True)
-        نوع_التقرير = st.selectbox("نوع البيان", ["بيان بجميع الاحكام الصادرة للصالح والضد", "بيان بالاحكام الصادرة للصالح", "بيان بالاحكام الصادرة للضد", "بيان بالاحكام الصادرة حسب موضوع الدعوى"], key="no3_tقرير")
-        include_final_saved2 = st.checkbox("تضمين القضايا المحفوظة نهائيًا (مع إظهار سبب الحفظ)", value=True, key="include_final_saved_tab2")
-        colA, colB, colC = st.columns(3)
-        with colA: region2 = st.text_input("ديوان عام منطقة", key="region2")
-        with colB: مدير_عام2 = st.text_input("اسم مدير عام الإدارات القانونية", key="modir2")
-        with colC: مدير_ادارة2 = st.text_input("اسم مدير إدارة القضايا", key="modir_idara2")
-        عضو_قانوني2 = st.text_input("اسم العضو القانوني", key="odo2")
-        col1, col2, col3 = st.columns(3)
-        with col1: from_date2 = st.date_input("من الفترة", format="DD/MM/YYYY", key="from2")
-        with col2: to_date2 = st.date_input("حتى الفترة", format="DD/MM/YYYY", key="to2")
-        with col3: lawyer2 = st.text_input("طرف الاستاذ/ المحامي", key="lawyer2")
-        topic2 = ""
-        if "حسب موضوع" in نوع_التقرير:
-            topic2 = st.text_input("موضوع الدعوى للفلترة", key="topic2")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        if st.button("🔍 عرض بيان الاحكام", use_container_width=True, type="primary", key="show2"):
-            archive = [
-                c for c in my_cases
-                if str(c.get("حالة", "")).strip() == "منتهية"
-                and (include_final_saved2 or not c.get("تم_الحفظ_النهائي"))
-            ]
-            cases = []
-            for c in archive:
-                ت_حكم = _parse_date_safe(c.get('تاريخ_الحكم'))
-                if ت_حكم and from_date2 <= ت_حكم <= to_date2:
-                    cases.append(c)
-            if نوع_التقرير == "بيان بالاحكام الصادرة للصالح":
-                cases = [c for c in cases if str(c.get('مسندة_ل_الحكم', '')).strip() == 'الصالح']
-            elif نوع_التقرير == "بيان بالاحكام الصادرة للضد":
-                cases = [c for c in cases if str(c.get('مسندة_ل_الحكم', '')).strip() == 'الضد']
-            elif "حسب موضوع" in نوع_التقرير and topic2.strip():
-                t2_norm = _norm_ar(topic2)
-                cases = [c for c in cases if t2_norm in _norm_ar(c.get('موضوع', ''))]
-            cases = sorted(cases, key=lambda x: date_sort_key(x.get("تاريخ_الحكم", ""), "0000-00-00"), reverse=True)
-            title = f"{نوع_التقرير} خلال الفترة من {from_date2.strftime('%d/%m/%Y')} إلى {to_date2.strftime('%d/%m/%Y')} طرف الاستاذ/ {lawyer2} المحامي"
-            header_html = report_header(region2, title, مدير_عام2, مدير_ادارة2, عضو_قانوني2)
-            if not cases:
-                st.session_state.tab_reports_cache.pop("tab2", None)
-                st.warning("⚠️ لا توجد احكام في الفترة المحددة")
-            else:
-                table_html = "<table class='case-table'><tr><th>م</th><th>رقم</th><th>سنة</th><th>المحكمة والدائرة</th><th>الخصوم</th><th>الموضوع</th><th>تاريخ الحكم</th><th>منطوق الحكم</th><th>مسندة ل</th><th>آخر إجراء</th><th>ملاحظات</th></tr>"
-                df_data = []
-                for idx, c in enumerate(cases, 1):
-                    محكمة = f"{c.get('نوع','')} {c.get('محكمة_اسم','')}"
-                    if c.get('مأمورية'): محكمة += f" - مأمورية {c.get('مأمورية')}"
-                    if c.get('دائرة'): محكمة += f" - دائرة {c.get('دائرة')}"
-                    مدعي = str(c.get('مدعي', '') or '')
-                    مدعي_عليه = str(c.get('مدعي_عليه', '') or '')
-                    safe_خصوم = f"{_html.escape(مدعي)} ضد {_html.escape(مدعي_عليه)}"
-                    خصوم_html = f"<span style='color:#dc3545; font-weight:900'>{safe_خصوم}</span>" if "الهيئة" in مدعي else safe_خصوم
-                    مسندة = str(c.get('مسندة_ل_الحكم', '') or '')
-                    لون_مسندة = "#28a745" if مسندة.strip() == 'الصالح' else "#dc3545"
-                    حكم_عرض = _fmt_result_date(c.get('تاريخ_الحكم', ''))
-                    if c.get("تم_الحفظ_النهائي"):
-                        حفظ_نص = str(c.get("سبب_الحفظ") or "").strip()
-                    else:
-                        حفظ_نص = str(c.get("الاجراء") or "").strip()
-
-                    table_html += (
-                        f"<tr><td>{idx}</td>"
-                        f"<td>{_html.escape(str(c.get('رقم','')))}</td>"
-                        f"<td>{_html.escape(str(c.get('سنة','')))}</td>"
-                        f"<td>{_html.escape(محكمة)}</td>"
-                        f"<td>{خصوم_html}</td>"
-                        f"<td>{_html.escape(str(c.get('موضوع','')))}</td>"
-                        f"<td><b style='color:#B8860B'>{_html.escape(حكم_عرض)}</b></td>"
-                        f"<td>{_html.escape(str(c.get('منطوق_الحكم','')))}</td>"
-                        f"<td><b style='color:{لون_مسندة}'>{_html.escape(مسندة)}</b></td>"
-                        f"<td>{_html.escape(حفظ_نص)}</td>"
-                        f"<td>{_html.escape(str(c.get('ملاحظات','')))}</td></tr>"
-                    )
-                    df_data.append({
-                        'م': idx, 'رقم': c.get('رقم', ''), 'سنة': c.get('سنة', ''), 'المحكمة': محكمة,
-                        'الخصوم': f"{مدعي} ضد {مدعي_عليه}", 'الموضوع': c.get('موضوع', ''),
-                        'تاريخ الحكم': حكم_عرض, 'منطوق الحكم': c.get('منطوق_الحكم', ''),
-                        'مسندة ل': مسندة, 'آخر إجراء': حفظ_نص, 'ملاحظات': c.get('ملاحظات', '')
-                    })
-                table_html += "</table>"
-                footer = _build_footer(عضو_قانوني2, مدير_ادارة2, مدير_عام2)
-                full_html = header_html + f"<div class='table-container'>{table_html}</div>" + footer
-                df_res = pd.DataFrame(df_data)
-                st.session_state.last_report_html = full_html
-                st.session_state.last_report_title = f"بيان_الاحكام_{region2}"
-                st.session_state.last_report_df = df_res
-                st.session_state.tab_reports_cache["tab2"] = {
-                    "count_msg": f"✅ تم العثور على {len(cases)} حكم",
-                    "full_html": full_html,
-                    "df": df_res,
-                    "title": title,
-                    "region": region2,
-                    "odo": عضو_قانوني2,
-                    "lawyer": lawyer2,
-                    "mgr": مدير_ادارة2,
-                    "gm": مدير_عام2,
-                }
-
-        if "tab2" in st.session_state.tab_reports_cache:
-            rep2 = st.session_state.tab_reports_cache["tab2"]
-            st.success(rep2["count_msg"])
-            st.markdown(rep2["full_html"], unsafe_allow_html=True)
-            _render_export_buttons(
-                "dlx2", "بيان_الاحكام", rep2["df"], rep2["full_html"],
-                rep2["title"], rep2["region"], rep2["odo"], rep2["lawyer"], rep2["mgr"], rep2["gm"]
-            )
-
-    # ================= القسم 2 من 2 =================
-    # ========= تبويب 4: البيان العددي =========
-    with tab4:
-        st.markdown("<h3 style='color:#B8860B; text-align:center; font-size:16px;'>📊 البيان العددي</h3>", unsafe_allow_html=True)
-        st.markdown("<div style='background:#1E2A47; padding:12px; border-radius:8px; border:2px solid #B8860B; margin-bottom:12px'>", unsafe_allow_html=True)
-        نوع_البيان_العددي = st.selectbox(
-            "نوع البيان العددي",
-            [
-                "جميع الدعاوى المتداولة",
-                "الدعاوى المتداولة حسب موضوع الدعوى",
-                "بيان عددي بالدعاوى المتداولة مجمعة حسب الموضوع",
-                "جميع الاحكام للصالح والضد",
-                "الاحكام الصادرة للصالح",
-                "الاحكام الصادرة للضد",
-                "الاحكام حسب موضوع الدعوى",
-                "بيان عددي بالاحكام مجمعة حسب الموضوع",
-            ],
-            key="no4_عددي"
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.download_button(
+            "📊 تحميل Excel",
+            data=to_excel(df_hasr, title_txt),
+            file_name=report_download_name("الحصر العام", member_disp_name, "", member_area_name, "xlsx"),
+            use_container_width=True,
+            key="hasr_dl_xlsx"
         )
-        include_final_saved_stat = True
-        if "الاحكام" in نوع_البيان_العددي:
-            include_final_saved_stat = st.checkbox("تضمين القضايا المحفوظة نهائيًا في إحصاء الأحكام", value=True, key="include_final_saved_tab4")
-        colA, colB, colC = st.columns(3)
-        with colA: region_stat = st.text_input("ديوان عام منطقة", key="region_stat")
-        with colB: مدير_عام_stat = st.text_input("اسم مدير عام الإدارات القانونية", key="modir_stat")
-        with colC: مدير_ادارة_stat = st.text_input("اسم مدير إدارة القضايا", key="modir_idara_stat")
-        عضو_قانوني_stat = st.text_input("اسم العضو القانوني", key="odo_stat")
-        lawyer_stat = st.text_input("طرف الاستاذ/ المحامي", key="lawyer_stat")
-        col1, col2 = st.columns(2)
-        with col1: stat_from2 = st.date_input("من الفترة", format="DD/MM/YYYY", key="s_from2")
-        with col2: stat_to2 = st.date_input("حتى الفترة", format="DD/MM/YYYY", key="s_to2")
-        topic_stat = ""
-        if "حسب موضوع الدعوى" in نوع_البيان_العددي:
-            topic_stat = st.text_input("موضوع الدعوى للفلترة", key="topic_stat")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        if st.button("🔍 عرض البيان العددي", use_container_width=True, type="primary", key="show_stat"):
-            all_cases = my_cases
-            اسم_البيان = نوع_البيان_العددي
-            rows_list = []
-
-            if "مجمعة حسب الموضوع" in نوع_البيان_العددي:
-                if "الدعاوى المتداولة" in نوع_البيان_العددي:
-                    filtered = [
-                        c for c in all_cases
-                        if str(c.get('حالة', '')).strip() == 'متداولة'
-                        and (_parse_date_safe(c.get('تاريخ_جلسة')) is not None)
-                        and stat_from2 <= _parse_date_safe(c.get('تاريخ_جلسة')) <= stat_to2
-                    ]
-                else:
-                    filtered = [
-                        c for c in all_cases
-                        if str(c.get("حالة", "")).strip() == "منتهية"
-                        and (include_final_saved_stat or not c.get("تم_الحفظ_النهائي"))
-                        and (_parse_date_safe(c.get('تاريخ_الحكم')) is not None)
-                        and stat_from2 <= _parse_date_safe(c.get('تاريخ_الحكم')) <= stat_to2
-                    ]
-                counts_map = {}
-                for c in filtered:
-                    subj = str(c.get('موضوع', '') or '').strip() or "غير محدد"
-                    counts_map[subj] = counts_map.get(subj, 0) + 1
-                sorted_items = sorted(counts_map.items(), key=lambda kv: (-kv[1], kv[0]))
-                for idx_r, (subj, cnt) in enumerate(sorted_items, 1):
-                    rows_list.append({'م': idx_r, 'البيان': subj, 'العدد': cnt, 'ملاحظات': ''})
-                العدد_الاجمالي = sum(counts_map.values())
-                rows_list.append({'م': '-', 'البيان': 'الإجمالي العام', 'العدد': العدد_الاجمالي, 'ملاحظات': ''})
-            else:
-                العدد_الاجمالي = 0
-                if "الدعاوى المتداولة" in نوع_البيان_العددي:
-                    cases = [c for c in all_cases if str(c.get('حالة', '')).strip() == 'متداولة']
-                    t_norm = _norm_ar(topic_stat)
-                    for c in cases:
-                        ت_جلسة = _parse_date_safe(c.get('تاريخ_جلسة'))
-                        if ت_جلسة and stat_from2 <= ت_جلسة <= stat_to2:
-                            if "حسب موضوع" in نوع_البيان_العددي and t_norm:
-                                if t_norm in _norm_ar(c.get('موضوع', '')):
-                                    العدد_الاجمالي += 1
-                            elif "جميع" in نوع_البيان_العددي:
-                                العدد_الاجمالي += 1
-                elif "الاحكام" in نوع_البيان_العددي:
-                    archive = [
-                        c for c in all_cases
-                        if str(c.get("حالة", "")).strip() == "منتهية"
-                        and (include_final_saved_stat or not c.get("تم_الحفظ_النهائي"))
-                    ]
-                    t_norm = _norm_ar(topic_stat)
-                    for c in archive:
-                        ت_حكم = _parse_date_safe(c.get('تاريخ_الحكم'))
-                        if ت_حكم and stat_from2 <= ت_حكم <= stat_to2:
-                            مسندة = str(c.get('مسندة_ل_الحكم', '')).strip()
-                            if "حسب موضوع" in نوع_البيان_العددي and t_norm:
-                                if t_norm in _norm_ar(c.get('موضوع', '')):
-                                    العدد_الاجمالي += 1
-                            elif "للصالح" in نوع_البيان_العددي and مسندة == 'الصالح':
-                                العدد_الاجمالي += 1
-                            elif "للضد" in نوع_البيان_العددي and مسندة == 'الضد':
-                                العدد_الاجمالي += 1
-                            elif "للصالح والضد" in نوع_البيان_العددي:
-                                العدد_الاجمالي += 1
-                ملاحظات = f"عن موضوع: {topic_stat}" if topic_stat.strip() else ""
-                rows_list.append({'م': 1, 'البيان': اسم_البيان, 'العدد': العدد_الاجمالي, 'ملاحظات': ملاحظات})
-
-            title_stat = f"بيان عددي ب{اسم_البيان} خلال الفترة من {stat_from2.strftime('%d/%m/%Y')} إلى {stat_to2.strftime('%d/%m/%Y')} طرف الاستاذ/ {lawyer_stat} المحامي"
-            header_html = report_header(region_stat, title_stat, مدير_عام_stat, مدير_ادارة_stat, عضو_قانوني_stat)
-            table_html = "<table class='case-table'><tr><th>م</th><th>البيان</th><th>العدد</th><th>ملاحظات</th></tr>"
-            for r in rows_list:
-                is_total = (r['م'] == '-')
-                row_style = " style='font-weight:900;'" if is_total else ""
-                table_html += (
-                    f"<tr{row_style}>"
-                    f"<td>{_html.escape(str(r['م']))}</td>"
-                    f"<td>{_html.escape(str(r['البيان']))}</td>"
-                    f"<td><b style='color:#dc3545; font-size:14px'>{_html.escape(str(r['العدد']))}</b></td>"
-                    f"<td>{_html.escape(str(r['ملاحظات']))}</td>"
-                    f"</tr>"
-                )
-            table_html += "</table>"
-            footer = _build_footer(عضو_قانوني_stat, مدير_ادارة_stat, مدير_عام_stat)
-            full_html = header_html + f"<div class='table-container'>{table_html}</div>" + footer
-            df_data = pd.DataFrame(rows_list)
-
-            st.session_state.last_report_html = full_html
-            st.session_state.last_report_title = f"بيان_عددي_{region_stat}"
-            st.session_state.last_report_df = df_data
-            st.session_state.tab_reports_cache["tab4"] = {
-                "count_msg": f"✅ العدد الإجمالي: {العدد_الاجمالي}",
-                "full_html": full_html,
-                "df": df_data,
-                "title": title_stat,
-                "region": region_stat,
-                "odo": عضو_قانوني_stat,
-                "lawyer": lawyer_stat,
-                "mgr": مدير_ادارة_stat,
-                "gm": مدير_عام_stat,
-            }
-
-        if "tab4" in st.session_state.tab_reports_cache:
-            rep4 = st.session_state.tab_reports_cache["tab4"]
-            st.success(rep4["count_msg"])
-            st.markdown(rep4["full_html"], unsafe_allow_html=True)
-            _render_export_buttons(
-                "dl_stat3", "بيان_عددي", rep4["df"], rep4["full_html"],
-                rep4["title"], rep4["region"], rep4["odo"], rep4["lawyer"], rep4["mgr"], rep4["gm"]
-            )
-
-
-if st.session_state.get("user") and st.session_state.get("page") not in (None, "", "الرئيسية", "login"):
-    st.markdown("<hr style='border-color:#D4AF37;opacity:0.45;'>", unsafe_allow_html=True)
-    render_return_home_button("⬅️ العودة للرئيسية", key=f"global_footer_home_{st.session_state.get('page')}")
+    with c2:
+        st.download_button(
+            "📄 تحميل Word",
+            data=to_word(df_hasr, title_txt, member_area_name, member_name=member_disp_name),
+            file_name=report_download_name("الحصر العام", member_disp_name, "", member_area_name, "docx"),
+            use_container_width=True,
+            key="hasr_dl_docx"
+        )
+    with c3:
+        st.download_button(
+            "📕 تحميل PDF",
+            data=to_pdf(df_hasr, title_txt, member_area_name, member_name=member_disp_name),
+            file_name=report_download_name("الحصر العام", member_disp_name, "", member_area_name, "pdf"),
+            use_container_width=True,
+            key="hasr_dl_pdf"
+        )
+    render_return_home_button("⬅️ العودة للرئيسية", key="hasr_bottom_home")
